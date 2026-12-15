@@ -1,0 +1,64 @@
+# Factory check, part 2 of 2: the verdict. `workflow_run` always runs the DEFAULT BRANCH's copy of this
+# file and of .factory/inspect/, so a PR cannot change how it is judged. It never runs code from the
+# change: it reads the base policy and both trees through the API, re-does the static rules, takes only
+# data from check.yml's artifact, and posts the commit status `factory/inspect` (or `factory/post-merge`
+# for a push to main) on the head commit: pending when check.yml starts, then success or failure.
+# Test branches (oracle/plant-*, oracle/decoy-*) get `factory/inspect-test` instead.
+#
+# Statuses are posted with the "Jenga factory inspector" GitHub App's token. Its client ID (variable
+# INSPECTOR_APP_CLIENT_ID) and private key (secret INSPECTOR_APP_PRIVATE_KEY) live in the environment
+# `inspector`, which only `main` may use, so a workflow on any other branch cannot read them. The ruleset
+# requires `factory/inspect` from that App only. Until the App exists, the job's own token posts the
+# status and the description ends "fallback=actions-token".
+name: verdict
+
+on:
+  workflow_run:
+    workflows: [check]
+    types: [requested, completed]
+
+permissions:
+  contents: read
+  statuses: write
+  actions: read
+  pull-requests: read
+
+jobs:
+  verdict:
+    name: verdict
+    if: github.event.workflow_run.path == '.github/workflows/check.yml'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: inspector
+    env:
+      HAS_APP_KEY: ${{ secrets.INSPECTOR_APP_PRIVATE_KEY != '' && vars.INSPECTOR_APP_CLIENT_ID != '' }}
+    steps:
+      - name: Token for the inspector App (statuses only)
+        id: app
+        if: env.HAS_APP_KEY == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.INSPECTOR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INSPECTOR_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-statuses: write
+
+      - name: Fetch the inspector from the default branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # In workflow_run, GITHUB_SHA is the default branch's latest commit, never the PR's.
+          git init -q "$RUNNER_TEMP/trusted"
+          cd "$RUNNER_TEMP/trusted"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$AUTH" fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          echo "inspector from $(git rev-parse HEAD)"
+
+      - name: Verdict
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          INSPECTOR_APP_TOKEN: ${{ steps.app.outputs.token }}
+        run: python3 -I -B "$RUNNER_TEMP/trusted/.factory/inspect/verdict.py"
