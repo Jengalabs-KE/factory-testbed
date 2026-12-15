@@ -147,7 +147,7 @@ Branch `claude/fo-f04-fix1-a1`, from `claude/fo-f04-rev1` at 7ecc82f. No `oracle
 
 1. [major] Fixed. `factory/attacks/apply-attacks.sh:143-145`: the placeholder search now covers only the files
    the patch touched (`git diff --cached --name-only --diff-filter=d`, passed as `:(literal)` pathspecs), and
-   the leftover check at line 155 searches those same files. Test: `factory/attacks/test-apply-attacks.sh`
+   the leftover check at line 156 searches those same files. Test: `factory/attacks/test-apply-attacks.sh`
    (new). It pushes this checkout's HEAD as `main` of a fake bare remote under a fake HOME, so F04's own files
    hold `@@FAKE@@` on `main`. A full run then must push 8 branches, each one commit on `main` with exactly
    its patch's files and no placeholder, and plant-secret must hold a 24-character value. Passes on the fix.
