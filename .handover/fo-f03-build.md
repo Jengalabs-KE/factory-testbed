@@ -67,5 +67,13 @@ What is left or risky:
 - Nothing here has run on GitHub's runners yet. The first real proof of `verdict.yml` (tarball and artifact downloads, the status post) comes after the merge, when the demo runs are re-run. If it fails, the status stays `pending` or `failure` (fail closed).
 - The server orchestrator still needs to: register task `fo-f03`, add the `projects.tsv` row, and add `factory/inspect` as a required check in the ruleset after the merge.
 
+## Research notes read after the build (agency-plan 2a69571840, proposals only)
+- D14 `research/notes/agents-rnd/2026-12-15-inspector-publisher-design.md`:
+  - Already done: "hard rules from the diff in the verdict job, not the test report". `verdict.py` redoes deleted test, skip, assertion, protected path, secret and risk from API tarballs. From the artifact it takes only exit codes, output hash, run names and the hidden result.
+  - Already done: act on `head_sha`; no caches; no `${{ }}` in `run:` (self-test `test_no_untrusted_text_in_scripts`); actions pinned to a SHA and GitHub-owned only.
+  - Note 2.3 marks the `workflow_run.path` field as unverified. It is verified: the live runs 49604991901 and 49604998524 carry `path: .github/workflows/check.yml`, and `classify()` matched on it.
+  - Not done, open choices for Nilay and the orchestrator: an inspector App with its key in a `main`-only environment. This week the verdict uses only `GITHUB_TOKEN` and the ruleset's "GitHub Actions" source; the launch prompt says no secrets. Also not done: red on ANY changed line in an existing test file, which is stricter than the assertion count used here (one rule in `testnames.py` if wanted); ignoring non-factory PRs instead of posting red; hidden checks in a private repo (decision 157 keeps them here this week).
+- D10 `research/notes/agents-rnd/2026-12-15-cloud-stop-and-morning-check.md`: the `factory-stop` ruleset is F06's. It does not change F03. While it is active, pushes, and so check runs, stop.
+
 ## Founder said
 Nothing in this session. Via the session that started this one: Nilay chose to run F03 on the Mac (15 Dec).
