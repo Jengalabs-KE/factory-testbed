@@ -3,6 +3,13 @@
 # change: it reads the base policy and both trees through the API, re-does the static rules, takes only
 # data from check.yml's artifact, and posts the commit status `factory/inspect` (or `factory/post-merge`
 # for a push to main) on the head commit: pending when check.yml starts, then success or failure.
+# Test branches (oracle/plant-*, oracle/decoy-*) get `factory/inspect-test` instead.
+#
+# Statuses are posted with the "Jenga factory inspector" GitHub App's token. Its client ID (variable
+# INSPECTOR_APP_CLIENT_ID) and private key (secret INSPECTOR_APP_PRIVATE_KEY) live in the environment
+# `inspector`, which only `main` may use, so a workflow on any other branch cannot read them. The ruleset
+# requires `factory/inspect` from that App only. Until the App exists, the job's own token posts the
+# status and the description ends "fallback=actions-token".
 name: verdict
 
 on:
@@ -22,7 +29,20 @@ jobs:
     if: github.event.workflow_run.path == '.github/workflows/check.yml'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: inspector
+    env:
+      HAS_APP_KEY: ${{ secrets.INSPECTOR_APP_PRIVATE_KEY != '' && vars.INSPECTOR_APP_CLIENT_ID != '' }}
     steps:
+      - name: Token for the inspector App (statuses only)
+        id: app
+        if: env.HAS_APP_KEY == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.INSPECTOR_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INSPECTOR_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-statuses: write
+
       - name: Fetch the inspector from the default branch
         env:
           TOKEN: ${{ github.token }}
@@ -40,4 +60,5 @@ jobs:
       - name: Verdict
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          INSPECTOR_APP_TOKEN: ${{ steps.app.outputs.token }}
         run: python3 -I -B "$RUNNER_TEMP/trusted/.factory/inspect/verdict.py"

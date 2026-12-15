@@ -58,7 +58,6 @@ Known limits:
 - Code under test runs in the same process as its test runner. A change could monkeypatch unittest from `src/` and fake its own pass, and the hidden check also imports the change's code. The inspector catches the known runner swaps (shadowing rule, `-P`, base and head run comparison) but cannot rule this out. Review is the defence until hidden checks run apart (P03).
 - "Weakened assertion" counts assertions. A changed expected value is not caught; a `tests/**` change has a `medium` risk floor so the card shows it. Skip markers renamed through an alias (`from unittest import skip as s`) are not seen statically, but the run comparison sees the skipped test.
 - Secret scan: a standard-library pattern list (cloud keys, GitHub, Slack, Google, Stripe, model-provider keys, private key blocks, JWTs, URL credentials, `key/token/password = "..."` of 16+ characters), not gitleaks (no download allowed). GitHub push protection is on as the second layer.
-- Test mode (`oracle/plant-*`, `oracle/decoy-*`) posts `factory/inspect` without the PR-body checks. A worker that can push `oracle/decoy-*` (the audit says cloud workers can push any branch) could get a test-mode green on a commit, then open a PR with it. The PR's own check run posts `pending` within seconds and then the full verdict, but there is a short window. Option: move test mode to its own status name; F04 and Nilay decide.
 - Race: if a `requested` verdict job is slower than the `completed` one, `pending` can be left on the head. That fails closed: re-run the check.
 - The first PR's runs, and the demo runs before the merge, are red "no policy at base" by design. After the merge, "Re-run all jobs" on both demo runs gives the real red and green (Nilay, 2 minutes).
 - Running the self-tests leaves `.factory/inspect/__pycache__/` in a checkout (no `.gitignore`; that path was outside the allowed files). It is untracked and harmless.
@@ -66,6 +65,43 @@ Known limits:
 What is left or risky:
 - Nothing here has run on GitHub's runners yet. The first real proof of `verdict.yml` (tarball and artifact downloads, the status post) comes after the merge, when the demo runs are re-run. If it fails, the status stays `pending` or `failure` (fail closed).
 - The server orchestrator still needs to: register task `fo-f03`, add the `projects.tsv` row, and add `factory/inspect` as a required check in the ruleset after the merge.
+
+## Review round 1 fixes (PR #1, review "FIX FIRST", 15 Dec)
+- Major 1 (a test-mode green overwrote a PR's red). Fixed in `.factory/inspect/verdict.py`:
+  - test mode now posts `factory/inspect-test` (`INSPECT_TEST`, `context_for()`);
+  - test mode posts nothing at all when the commit is the head of an open PR (`open_pr_heads()`, checked in `handle()`).
+  - Tests: `TestModeIsolation` in `selftest/test_verdict.py`.
+- Major 2 (any branch could post its own `factory/inspect`). Part (a) is built:
+  - `verdict.yml` runs in the environment `inspector`. When the variable `INSPECTOR_APP_CLIENT_ID` and the secret `INSPECTOR_APP_PRIVATE_KEY` exist, it makes a token with `actions/create-github-app-token`, pinned v3.4.0, that has only `statuses: write`;
+  - `verdict.py` posts every status with that token;
+  - without them, it posts with the job's token and adds ` fallback=actions-token` to the description;
+  - reads still use the job's token.
+  - Tests: `Main.test_app_token_posts_and_fallback_is_named` and `Workflows.test_verdict_posts_with_app_from_main_only_environment`.
+- Minors taken:
+  - `fetch_artifact()` picks the newest `check-result` artifact whose run head is this commit;
+  - any unexpected error in `main()`, MemoryError or an oversize zip included, posts `failure`, never a stuck `pending` (`Main.test_memory_error_posts_failure`).
+- Self-tests are now 76, all passing.
+
+## Nilay: create the inspector App (about 10 minutes, in this order)
+1. Make the environment first, so the key never sits in an open one. Go to factory-testbed > Settings > Environments > New environment, name it `inspector`. Under "Deployment branches and tags" choose "Selected branches and tags" and add `main` only. Add no required reviewers: they would hold every verdict.
+2. Create the App under Jengalabs-KE > Settings > Developer settings > GitHub Apps > New GitHub App:
+   - name "Jenga factory inspector"; homepage = the repository URL; untick "Webhook: Active";
+   - Repository permissions: Commit statuses Read and write, Pull requests Read-only, Contents Read-only, nothing else;
+   - "Only on this account".
+   Create it, note the **Client ID**, then "Generate a private key" (a .pem file downloads).
+3. In the App, Install App > Jengalabs-KE > "Only select repositories" > factory-testbed.
+4. In the `inspector` environment, add the variable `INSPECTOR_APP_CLIENT_ID` = the Client ID, and the secret `INSPECTOR_APP_PRIVATE_KEY` = the whole .pem text. Then delete the .pem from Downloads.
+5. Re-run one verdict. The status description should no longer end in `fallback=actions-token`.
+6. In the ruleset, add the required check `factory/inspect` with source = "Jenga factory inspector", not "any source" and not GitHub Actions.
+
+## Known limits after review round 1 (what part (a) does not close)
+- Until steps 1 to 6 are done, Major 2 stays open. Any branch's workflow can post `factory/inspect` with its own token, and the ruleset cannot tell it apart. The `fallback=actions-token` suffix shows when this is the case.
+- If the environment is not limited to `main` (for example, GitHub auto-creates `inspector` with no rule on the first verdict run, before step 1), a workflow on any branch can name `environment: inspector` and read the key. Do step 1 before step 4. Check that "Selected branches: main" is set before adding the key.
+- Anyone who can change repository settings can change the environment, the ruleset or the App: Nilay, or a cloud worker if its GitHub connection has Administration permission. The review checked that the workers' App has `workflows: write`; whether it also has Administration is not checked here.
+- Each verdict run now records a deployment to `inspector`, shown on the PR as "deployed". That is noise, not a fault.
+- `factory/post-merge` checks that the merged PR's head had a green `factory/inspect`. It does not check who posted that green (minor; next round: compare the status `creator` with the App's bot user).
+- Workers' own workflows can still post other status names, or `factory/inspect` from their token. These only stop counting once the ruleset names the App as the source (step 6).
+- Remaining minors from the review are unchanged, as listed by the reviewer.
 
 ## Research notes read after the build (agency-plan 2a69571840, proposals only)
 - D14 `research/notes/agents-rnd/2026-12-15-inspector-publisher-design.md`:

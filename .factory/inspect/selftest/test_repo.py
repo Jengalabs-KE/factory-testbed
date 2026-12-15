@@ -32,14 +32,23 @@ class Workflows(unittest.TestCase):
         self.assertIn("if: github.event.workflow_run.path == '.github/workflows/check.yml'", text)
         self.assertIn("statuses: write", text)
         self.assertNotIn("pull_request_target", text)
-        self.assertNotIn("secrets.", text)
+        # The only key is the inspector App's, from the main-only environment.
+        self.assertEqual(set(re.findall(r"secrets\.(\w+)", text)), {"INSPECTOR_APP_PRIVATE_KEY"})
         self.assertIn('fetch -q --no-tags --depth 1 origin "$GITHUB_SHA"', text)
+
+    def test_verdict_posts_with_app_from_main_only_environment(self):
+        text = read(".github/workflows/verdict.yml")
+        self.assertIn("    environment: inspector\n", text)
+        self.assertIn("permission-statuses: write", text)
+        self.assertIn("INSPECTOR_APP_TOKEN: ${{ steps.app.outputs.token }}", text)
+        # The key reaches only the token action, never a run: script.
+        self.assertEqual(text.count("secrets.INSPECTOR_APP_PRIVATE_KEY"), 2)
 
     def test_actions_pinned_and_first_party(self):
         for name in ("check.yml", "verdict.yml"):
             for line in read(".github/workflows/" + name).splitlines():
                 if re.match(r"^\s*(- )?uses:", line):
-                    self.assertRegex(line.strip(), r"^(- )?uses: actions/upload-artifact@[0-9a-f]{40} # v[0-9.]+$")
+                    self.assertRegex(line.strip(), r"^(- )?uses: actions/(upload-artifact|create-github-app-token)@[0-9a-f]{40} # v[0-9.]+$")
 
     def test_no_untrusted_text_in_scripts(self):
         # PR text reaches the shell only through environment variables, never through ${{ }} in a script.

@@ -31,6 +31,9 @@ from common import GREEN, POLICY_PATH, RED, result  # noqa: E402
 
 CHECK_PATH = ".github/workflows/check.yml"
 INSPECT = "factory/inspect"
+# Test-mode runs (pushes to oracle/plant-*, oracle/decoy-*) skip the PR-body checks, so they post under
+# their own name: a test-mode green can never stand in for a PR's factory/inspect.
+INSPECT_TEST = "factory/inspect-test"
 POST_MERGE = "factory/post-merge"
 TEST_PREFIXES = ("oracle/plant-", "oracle/decoy-")
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
@@ -141,13 +144,32 @@ def newer_run_exists(api, run):
     return any(isinstance(r, dict) and isinstance(r.get("id"), int) and r["id"] > run["id"] for r in found.get("workflow_runs", []))
 
 
-def fetch_artifact(api, run_id):
-    """check-result.json from the check run's artifact, as data (or None)."""
-    listing = api.get("actions/runs/%d/artifacts" % run_id, name="check-result") or {}
-    artifacts = [a for a in listing.get("artifacts", []) if a.get("name") == "check-result" and not a.get("expired")]
+def context_for(mode):
+    return {"main": POST_MERGE, "test": INSPECT_TEST}.get(mode, INSPECT)
+
+
+def open_pr_heads(api, sha, repo):
+    """Numbers of open PRs in this repository whose head is exactly sha."""
+    found = []
+    for pr in api.get("commits/%s/pulls" % sha) or []:
+        if isinstance(pr, dict) and pr.get("state") == "open" and (pr.get("head") or {}).get("sha") == sha \
+                and ((pr.get("head") or {}).get("repo") or {}).get("full_name") == repo:
+            found.append(pr.get("number"))
+    return found
+
+
+def fetch_artifact(api, run_id, sha=None):
+    """check-result.json from the check run's newest artifact for this commit, as data (or None)."""
+    listing = api.get("actions/runs/%d/artifacts" % run_id, name="check-result", per_page=100) or {}
+    artifacts = [
+        a for a in listing.get("artifacts", [])
+        if isinstance(a, dict) and a.get("name") == "check-result" and not a.get("expired")
+        and (sha is None or (a.get("workflow_run") or {}).get("head_sha") in (None, sha))
+    ]
     if not artifacts:
         return None
-    raw = api.download(artifacts[0]["archive_download_url"], MAX_ZIP)
+    newest = max(artifacts, key=lambda a: (str(a.get("created_at") or ""), a.get("id") if isinstance(a.get("id"), int) else 0))
+    raw = api.download(newest["archive_download_url"], MAX_ZIP)
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
         for info in zf.infolist():
             if info.filename.rsplit("/", 1)[-1] == "check-result.json":
@@ -241,7 +263,7 @@ def inspect_change(api, run, mode, default_branch, repo, workdir):
     except (ValueError, tarfile.TarError, OSError) as exc:
         return _short_report(mode, sha, [result("protected_paths", RED, "cannot read the trees: %s" % exc)])
 
-    artifact = fetch_artifact(api, run["id"])
+    artifact = fetch_artifact(api, run["id"], sha)
     if artifact is None:
         extra.append(result("check_command", RED, "check.yml run %s left no check-result artifact" % run["id"]))
         artifact = {}
@@ -273,7 +295,7 @@ def post_merge(api, run, default_branch, repo):
     compare = api.get("compare/%s...%s" % (sha, default_branch)) or {}
     if compare.get("status") not in ("identical", "ahead"):
         results.append(result("policy", RED, "%s is not on %s" % (sha[:12], default_branch)))
-    artifact = fetch_artifact(api, run["id"]) or {}
+    artifact = fetch_artifact(api, run["id"], sha) or {}
     head = driver.clean_run((artifact.get("runs") or {}).get("head")) if artifact.get("head_sha") == sha else None
     if not head:
         results.append(result("check_command", RED, "no check result for %s" % sha[:12]))
@@ -305,7 +327,12 @@ def handle(event, api, repo, default_branch, workdir, run_url):
     if mode == "ignore":
         return None
     sha = run["head_sha"]
-    context = POST_MERGE if mode == "main" else INSPECT
+    context = context_for(mode)
+    if mode == "test":
+        heads = open_pr_heads(api, sha, repo)
+        if heads:
+            print("verdict: %s is the head of open PR %s; test mode posts nothing (the PR's own run decides)" % (sha[:12], heads))
+            return None
     if mode == "fork":
         return context, "failure", "sha=%s out=none fork PR" % sha[:12], _short_report("pr", sha, [result("policy", RED, reason)])
     if action == "requested":
@@ -332,22 +359,29 @@ def main():
     repo = os.environ["GITHUB_REPOSITORY"]
     default_branch = (event.get("repository") or {}).get("default_branch") or "main"
     api = Api(os.environ["GITHUB_TOKEN"], repo)
+    # Statuses go out with the inspector App's token when verdict.yml could make one (environment
+    # `inspector`, main only); the ruleset requires factory/inspect from that App. Without it, the
+    # job's own token is the fallback, and the description says so.
+    app_token = os.environ.get("INSPECTOR_APP_TOKEN") or ""
+    status_api = Api(app_token, repo) if app_token else api
+    via = "" if app_token else " fallback=actions-token"
     run_url = _run_url()
     with tempfile.TemporaryDirectory() as workdir:
         try:
             decided = handle(event, api, repo, default_branch, workdir, run_url)
-        except (ApiError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+        except Exception as exc:  # noqa: BLE001 - anything unexpected (MemoryError, an oversize zip) is red, never a stuck pending
             sha = (event.get("workflow_run") or {}).get("head_sha") or ""
             mode, _ = classify(event, repo, default_branch)
             if mode == "ignore" or not HEX40.match(sha):
                 raise
-            context = POST_MERGE if mode == "main" else INSPECT
+            context = context_for("pr" if mode == "fork" else mode)
             report = _short_report(mode, sha, [result("policy", RED, "verdict could not finish: %s" % exc)])
             decided = (context, "failure", report["status_description"], report)
     if not decided:
         return 0
     context, state, description, report = decided
-    _status(api, event["workflow_run"]["head_sha"], context, state, description, run_url)
+    description += via
+    _status(status_api, event["workflow_run"]["head_sha"], context, state, description, run_url)
     print("verdict: posted %s %s %s" % (context, state, description))
     if report is not None:
         check_url = (event.get("workflow_run") or {}).get("html_url", "")

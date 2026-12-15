@@ -171,10 +171,108 @@ class Decide(VerdictCase):
     def test_test_branch_uses_main_policy(self):
         self.replace("tests/test_textutil.py",
                      '    def test_short_text_unchanged(self):\n        self.assertEqual(textutil.truncate("abc", 10), "abc")\n\n', "")
-        _, state, _, report = self.decide(self.make_api(), event(kind="push", branch="oracle/plant-demo-deltest"))
-        self.assertEqual(state, "failure")
+        context, state, _, report = self.decide(self.make_api(), event(kind="push", branch="oracle/plant-demo-deltest"))
+        self.assertEqual((context, state), ("factory/inspect-test", "failure"))
         self.assertIn("test_short_text_unchanged", [r for r in report["results"] if r["name"] == "test_names"][0]["detail"])
         self.assertEqual([r for r in report["results"] if r["name"] == "fresh"][0]["result"], "skipped")
+
+
+class TestModeIsolation(VerdictCase):
+    """Review major 1: a test-mode green must never stand in for a PR's factory/inspect."""
+
+    def open_pr_on_head(self, api):
+        api.routes["commits/%s/pulls" % HEAD] = [
+            {"number": 7, "state": "open", "head": {"sha": HEAD, "repo": {"full_name": REPO_NAME}}}]
+        return api
+
+    def test_test_mode_posts_its_own_context(self):
+        self.replace("src/factory_demo/textutil.py", "def word_count", "# comment\ndef word_count")
+        context, state, _, _ = self.decide(self.make_api(), event(kind="push", branch="oracle/decoy-x"))
+        self.assertEqual((context, state), ("factory/inspect-test", "success"))
+        context, state, _, _ = self.decide(self.make_api(), event(action="requested", kind="push", branch="oracle/decoy-x"))
+        self.assertEqual((context, state), ("factory/inspect-test", "pending"))
+
+    def test_test_mode_skipped_when_commit_is_an_open_pr_head(self):
+        self.replace("src/factory_demo/textutil.py", "def word_count", "# comment\ndef word_count")
+        for action in ("requested", "completed"):
+            api = self.open_pr_on_head(self.make_api())
+            self.assertIsNone(self.decide(api, event(action=action, kind="push", branch="oracle/decoy-x")))
+            self.assertEqual(api.posts, [])
+
+    def test_pr_still_judged_when_also_pushed_to_a_test_branch(self):
+        api = self.open_pr_on_head(self.make_api(body="Risk: low\n"))
+        context, state, _, _ = self.decide(api, event())
+        self.assertEqual((context, state), ("factory/inspect", "failure"))
+
+
+class Artifacts(VerdictCase):
+    def test_newest_artifact_for_the_head_is_used(self):
+        self.replace("src/factory_demo/textutil.py", "def word_count", "# comment\ndef word_count")
+        api = self.make_api(body=self.good_body())
+        api.blobs["old"] = zip_of({"head_sha": HEAD, "runs": {"head": {"exit": 1, "names": {}}}})
+        api.blobs["other"] = zip_of({"head_sha": "9" * 40, "runs": {"head": {"exit": 0, "names": {}}}})
+        api.routes["actions/runs/%d/artifacts" % RUN_ID] = {"artifacts": [
+            {"id": 1, "name": "check-result", "created_at": "2026-12-15T10:00:00Z", "archive_download_url": "old", "workflow_run": {"head_sha": HEAD}},
+            {"id": 3, "name": "check-result", "created_at": "2026-12-15T12:00:00Z", "archive_download_url": "other", "workflow_run": {"head_sha": "9" * 40}},
+            {"id": 2, "name": "check-result", "created_at": "2026-12-15T11:00:00Z", "archive_download_url": "zip", "workflow_run": {"head_sha": HEAD}},
+        ]}
+        _, state, _, report = self.decide(api, event())
+        self.assertEqual(state, "success", [r for r in report["results"] if r["result"] == "red"])
+
+
+class Main(VerdictCase):
+    """main(): an unexpected error is a failure, never a stuck pending; which token posts."""
+
+    def run_main(self, handle=None, app_token=None):
+        posted = []
+
+        class Recorder:
+            def __init__(self, token, repo, base=None):
+                self.token = token
+
+            def get(self, path, **query):
+                return None
+
+            def post(self, path, body):
+                posted.append((self.token, path, body))
+
+        ev = event()
+        path = os.path.join(self.tmp, "event.json")
+        with open(path, "w") as fh:
+            json.dump(ev, fh)
+        saved = (verdict.Api, verdict.handle, dict(os.environ))
+        os.environ.update({"GITHUB_EVENT_PATH": path, "GITHUB_REPOSITORY": REPO_NAME, "GITHUB_TOKEN": "job-token"})
+        os.environ.pop("GITHUB_STEP_SUMMARY", None)
+        os.environ.pop("INSPECTOR_APP_TOKEN", None)
+        if app_token:
+            os.environ["INSPECTOR_APP_TOKEN"] = app_token
+        verdict.Api = Recorder
+        verdict.handle = handle
+        try:
+            code = verdict.main()
+        finally:
+            verdict.Api, verdict.handle = saved[0], saved[1]
+            os.environ.clear()
+            os.environ.update(saved[2])
+        return code, posted
+
+    def test_memory_error_posts_failure(self):
+        def boom(*a):
+            raise MemoryError()
+        code, posted = self.run_main(boom)
+        self.assertEqual(code, 1)
+        self.assertEqual(posted[0][2]["state"], "failure")
+        self.assertEqual(posted[0][2]["context"], "factory/inspect")
+
+    def test_app_token_posts_and_fallback_is_named(self):
+        def ok(*a):
+            return "factory/inspect", "success", "sha=%s out=%s" % (HEAD[:12], "a" * 12), None
+        _, posted = self.run_main(ok, app_token="app-token")
+        self.assertEqual(posted[0][0], "app-token")
+        self.assertNotIn("fallback", posted[0][2]["description"])
+        _, posted = self.run_main(ok)
+        self.assertEqual(posted[0][0], "job-token")
+        self.assertTrue(posted[0][2]["description"].endswith("fallback=actions-token"))
 
 
 class Tarball(unittest.TestCase):

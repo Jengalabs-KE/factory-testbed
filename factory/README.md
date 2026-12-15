@@ -34,7 +34,13 @@ skip, expected failure or `load_tests` hook; no test with fewer assertions; no k
 passes; the same tests ran at head as at base; the hidden check passes.
 
 A push to `oracle/plant-*` or `oracle/decoy-*` is "test mode". The base is where the branch left `main`, the policy
-is `main`'s, and the PR-body checks (`fresh`, `Risk`, `Hidden-Check`) are skipped. A push to `main` posts
+is `main`'s, and the PR-body checks (`fresh`, `Risk`, `Hidden-Check`) are skipped. Test mode posts under its own
+name, `factory/inspect-test`. It posts nothing when the commit is the head of an open PR, so a test-mode green can
+never stand in for a PR's `factory/inspect`.
+
+Statuses are posted with the "Jenga factory inspector" GitHub App's token. The App's client ID and key are in
+the environment `inspector`, which only `main` may use. Until the App exists, the job's own token is used, and
+the description ends `fallback=actions-token`. A push to `main` posts
 `factory/post-merge`: the check passed on `main`, and the merged PR had a green `factory/inspect` on its head.
 
 ## Run the inspector locally
