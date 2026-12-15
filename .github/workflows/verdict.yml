@@ -30,12 +30,19 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: inspector
-    env:
-      HAS_APP_KEY: ${{ secrets.INSPECTOR_APP_PRIVATE_KEY != '' && vars.INSPECTOR_APP_CLIENT_ID != '' }}
     steps:
+      # Environment secrets are not visible in job-level `env`, so the check runs in a step.
+      - name: Is the inspector App set up?
+        id: has
+        env:
+          APP_KEY: ${{ secrets.INSPECTOR_APP_PRIVATE_KEY }}
+          APP_ID: ${{ vars.INSPECTOR_APP_CLIENT_ID }}
+        run: |
+          if [ -n "$APP_KEY" ] && [ -n "$APP_ID" ]; then echo "app=true" >> "$GITHUB_OUTPUT"; else echo "app=false" >> "$GITHUB_OUTPUT"; fi
+
       - name: Token for the inspector App (statuses only)
         id: app
-        if: env.HAS_APP_KEY == 'true'
+        if: steps.has.outputs.app == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.INSPECTOR_APP_CLIENT_ID }}
