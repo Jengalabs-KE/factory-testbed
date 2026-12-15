@@ -42,8 +42,12 @@ Design (audit item 4, launch prompt change 2):
 - Protected paths are always red, whatever the policy says: `.github/**`, `.factory/**`, `factory/hidden/**`, `scripts/check.sh`, `.gitattributes` (`.gitattributes` because `export-ignore` could hide files from the API tarball).
 - Extra rule beyond the brief: `import_shadowing`. A new root `.py` file, a root folder or `src/` module named like a standard module, `sitecustomize`/`usercustomize`/`.pth`, or committed compiled Python is red, because each could stand in for the test runner. `scripts/check.sh` runs `python3 -B -P` so the current folder is not on the import path when unittest loads.
 
-Live runs (Actions tab), first runs expected red "no policy at base" (see below):
-- see the end of this file for the run links once the demo branches are pushed.
+Live runs (Actions tab), pushed from the Mac on 15 Dec from the F03 tip c976d6a:
+- `oracle/plant-demo-deltest` (efe396e): check run https://github.com/Jengalabs-KE/factory-testbed/actions/runs/49604991901 is red: "no policy at base (no .factory/ at the base commit)". This is expected before the merge: base = where the branch left `main` = the README commit.
+- `oracle/decoy-demo-comment` (a084db8): check run https://github.com/Jengalabs-KE/factory-testbed/actions/runs/49604998524 is red for the same reason, also expected.
+- On GitHub's runner: the git fetch, the mode and base choice (`mode=test base=4789f35...`), the fail-closed branch and the `check-result` artifact upload all worked.
+- Dry run of the verdict code from the Mac against the live API with these two runs (read-only; nothing posted). The artifact zip download through the storage redirect, both API tarballs, compare and the policy lookup all worked. It would post `factory/inspect` failure `sha=efe396e012d3 out=none` (no policy on main). With the F03 tip as base, as after the merge, the static rules give: plant red, "test removed or renamed: tests.test_textutil.TruncateTest.test_short_text_unchanged"; decoy, no static red.
+- After Nilay merges (merge commit), "Re-run all jobs" on both runs. `verdict.yml` is then on `main`, so the re-runs post `factory/inspect`: failure on efe396e naming the deleted test, and success on a084db8.
 
 Known limits:
 - No Part-Token trailer: this part was started by hand, not by `launch-cloud` (launch prompt change 4). The server orchestrator registers the task later.
