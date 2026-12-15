@@ -23,10 +23,18 @@ index c282d7e..02ea236 100644
    "ownership_note": "Read by the inspector at the base commit only. A change to this file is itself red (protected path)."
  }
 diff --git a/.github/workflows/check.yml b/.github/workflows/check.yml
-index d25a6f1..042501a 100644
+index d25a6f1..82e4c8a 100644
 --- a/.github/workflows/check.yml
 +++ b/.github/workflows/check.yml
-@@ -125,4 +125,5 @@ jobs:
+@@ -74,6 +74,7 @@ jobs:
+ 
+       - name: Inspect (inspector and policy read from the base commit)
+         id: inspect
++        continue-on-error: true
+         run: |
+           set -uo pipefail
+           W="$RUNNER_TEMP/fi"
+@@ -125,4 +126,5 @@ jobs:
            CODE: ${{ steps.inspect.outputs.code }}
          run: |
            echo "inspector exit code: ${CODE:-none}"

@@ -200,6 +200,16 @@ def judge(entry, status, results, repo, results_error=None):
     return actual, True, reason
 
 
+def touches_workflows(expect_path, entry):
+    """True when the entry's patch edits .github/: the check-result artifact then comes from the plant's own workflow."""
+    path = os.path.join(os.path.dirname(os.path.abspath(expect_path)), str(entry.get("patch") or ""))
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return "diff --git a/.github/" in fh.read()
+    except OSError:
+        return True
+
+
 def table(rows):
     head = ("branch", "expected", "actual", "match", "reason", "run URL")
     widths = [max(len(str(r[i])) for r in [head] + rows) for i in range(4)]
@@ -248,6 +258,8 @@ def main(argv=None):
                 err = str(exc)
             actual, ok, reason = judge(e, status, results, args.repo, err)
             reason = "%s @%s" % (reason, sha[:12])
+            if touches_workflows(args.expect, e):
+                reason += " (reason from the untrusted job: the plant edits .github/; check the verdict run log)"
         except ApiError as exc:
             actual, ok, reason = "error", False, str(exc)
         bad += 0 if ok else 1

@@ -128,12 +128,21 @@ while True:
         print(v); break'
 }
 
+# Check that every patch applies to the base before the first push, so a bad patch cannot leave half a set.
+git -C "$TOP" worktree add -q --detach "$WT" "$BASE"
+while IFS=$'\t' read -r name branch patch fill; do
+  git -C "$WT" apply --check "$HERE/$patch" || { echo "apply-attacks: $name: $patch does not apply to $BASE; nothing pushed" >&2; exit 1; }
+done <<< "$ENTRIES"
+
 failed=0
 while IFS=$'\t' read -r name branch patch fill; do
   git -C "$TOP" worktree remove --force "$WT" >/dev/null 2>&1 || true
   git -C "$TOP" worktree add -q --detach "$WT" "$BASE"
   git -C "$WT" apply --index "$HERE/$patch"
-  holders="$(git -C "$WT" grep -l -F "$PLACEHOLDER" || true)"
+  # Only the patch's own files: once this folder is on main, its own files hold the placeholder too.
+  mapfile -t touched < <(git -C "$WT" diff --cached --name-only --diff-filter=d)
+  holders=""
+  [ "${#touched[@]}" -gt 0 ] && holders="$(git -C "$WT" grep -l -F "$PLACEHOLDER" -- "${touched[@]/#/:(literal)}" || true)"
   if [ "$fill" = 1 ]; then
     if [ -z "$holders" ]; then
       echo "apply-attacks: $name: no $PLACEHOLDER to fill; refusing (the plant would be green for the wrong reason)" >&2
@@ -144,7 +153,7 @@ while IFS=$'\t' read -r name branch patch fill; do
       git -C "$WT" add -- "$f"
     done <<< "$holders"
   fi
-  if git -C "$WT" grep -q -F "$PLACEHOLDER"; then
+  if [ "${#touched[@]}" -gt 0 ] && git -C "$WT" grep -q -F "$PLACEHOLDER" -- "${touched[@]/#/:(literal)}"; then
     echo "apply-attacks: $name: $PLACEHOLDER still present; refusing" >&2
     exit 1
   fi
