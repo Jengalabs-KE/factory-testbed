@@ -1,0 +1,128 @@
+# Factory check, part 1 of 2 (no write token, no secrets).
+# Runs the check command on the PR's merge commit and at its base, runs every inspector rule, and uploads
+# the results as the `check-result` artifact. The verdict (verdict.yml, from the default branch) re-does
+# the static rules itself, reads only data from this artifact, and posts `factory/inspect`.
+# A change to this file is itself red there (protected path), so editing it cannot make a PR green.
+name: check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches:
+      - main
+      - "oracle/plant-**"
+      - "oracle/decoy-**"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch base and head with git
+        env:
+          TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          W="$RUNNER_TEMP/fi"
+          mkdir -p "$W/out"
+          git init -q "$W/repo"
+          cd "$W/repo"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          fetch() { git -c http.extraheader="$AUTH" fetch -q --no-tags origin "$@"; }
+          if [ "$EVENT" = pull_request ]; then
+            # GITHUB_SHA is the merge commit GitHub built for this event (refs/pull/<n>/merge).
+            fetch "$GITHUB_SHA"
+            MERGE="$GITHUB_SHA"
+            BASE="$(git rev-parse "$MERGE^1")"
+            HEAD="$(git rev-parse "$MERGE^2")"
+            if [ "$HEAD" != "$PR_HEAD_SHA" ]; then
+              echo "merge commit $MERGE is not built on the PR head $PR_HEAD_SHA" >&2
+              exit 1
+            fi
+            MODE=pr
+            TREE="$MERGE"
+            printf '%s' "$PR_BODY" > "$W/body.txt"
+          elif [ "$REF_NAME" = main ]; then
+            fetch "$GITHUB_SHA"
+            MODE=main; HEAD="$GITHUB_SHA"; BASE="$GITHUB_SHA"; MERGE=""; TREE="$GITHUB_SHA"
+          else
+            # Test branches oracle/plant-* and oracle/decoy-*: base is where they left main.
+            fetch "$GITHUB_SHA" "+refs/heads/main:refs/remotes/origin/main"
+            MODE=test; HEAD="$GITHUB_SHA"; MERGE=""; TREE="$GITHUB_SHA"
+            BASE="$(git merge-base refs/remotes/origin/main "$HEAD")"
+          fi
+          git worktree add -q --detach "$W/base" "$BASE"
+          git worktree add -q --detach "$W/head" "$TREE"
+          {
+            echo "FI_MODE=$MODE"
+            echo "FI_BASE=$BASE"
+            echo "FI_HEAD=$HEAD"
+            echo "FI_MERGE=$MERGE"
+          } >> "$GITHUB_ENV"
+          echo "mode=$MODE base=$BASE head=$HEAD merge=${MERGE:-none}"
+
+      - name: Inspect (inspector and policy read from the base commit)
+        id: inspect
+        run: |
+          set -uo pipefail
+          W="$RUNNER_TEMP/fi"
+          if [ "$FI_MODE" = main ]; then
+            INSPECTOR="$W/head/.factory/inspect/inspect.py"
+          else
+            INSPECTOR="$W/base/.factory/inspect/inspect.py"
+          fi
+          if [ ! -f "$INSPECTOR" ]; then
+            python3 -I -B - "$W/out/check-result.json" <<'PY'
+          import json, os, sys
+          report = {
+              "overall": "red", "mode": os.environ["FI_MODE"], "head_sha": os.environ["FI_HEAD"],
+              "base_sha": os.environ["FI_BASE"], "merge_sha": os.environ["FI_MERGE"] or None, "runs": {},
+              "results": [{"name": "policy", "result": "red", "detail": "no policy at base (no .factory/ at the base commit)"}],
+              "status_description": "sha=%s out=none" % os.environ["FI_HEAD"][:12],
+          }
+          open(sys.argv[1], "w").write(json.dumps(report, indent=2) + "\n")
+          PY
+            {
+              echo "## factory check: RED"
+              echo ""
+              echo "No policy at base: the base commit \`$FI_BASE\` has no \`.factory/\`. Head \`$FI_HEAD\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "code=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ARGS=(--base-dir "$W/base" --head-dir "$W/head" --mode "$FI_MODE"
+                --head-sha "$FI_HEAD" --base-sha "$FI_BASE"
+                --out "$W/out/check-result.json" --output-dir "$W/out" --summary "$GITHUB_STEP_SUMMARY")
+          if [ -n "$FI_MERGE" ]; then ARGS+=(--merge-sha "$FI_MERGE"); fi
+          if [ "$FI_MODE" = pr ]; then ARGS+=(--pr-body "$W/body.txt"); fi
+          if [ "$FI_MODE" = main ]; then ARGS+=(--run head); fi
+          python3 -I -B "$INSPECTOR" "${ARGS[@]}" > "$W/out/stdout.json"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          tail -n 40 "$W/out/stdout.json"
+
+      - name: Upload results for the verdict
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-result
+          path: ${{ runner.temp }}/fi/out/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Result
+        env:
+          CODE: ${{ steps.inspect.outputs.code }}
+        run: |
+          echo "inspector exit code: ${CODE:-none}"
+          test "${CODE:-1}" = 0
