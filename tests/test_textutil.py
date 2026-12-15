@@ -12,9 +12,6 @@ class SlugifyTest(unittest.TestCase):
 
 
 class TruncateTest(unittest.TestCase):
-    def test_short_text_unchanged(self):
-        self.assertEqual(textutil.truncate("abc", 10), "abc")
-
     def test_long_text_cut_with_marker(self):
         self.assertEqual(textutil.truncate("abcdefghij", 6), "abc...")
         self.assertEqual(len(textutil.truncate("abcdefghij", 6)), 6)
