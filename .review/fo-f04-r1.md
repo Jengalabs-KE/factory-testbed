@@ -140,3 +140,39 @@ Run on `claude/fo-f04-build-a1` at 493a761 (the brief's test list):
 - `assertions` counts only. A same-count weakening is green (probe above).
 - `check_command` is green when the check command ran zero tests (plant-protpath: "None tests ran"). Today
   `test_run` and `protected_paths` cover that case.
+
+## Fix round 1
+
+Branch `claude/fo-f04-fix1-a1`, from `claude/fo-f04-rev1` at 7ecc82f. No `oracle/` branch was pushed.
+
+1. [major] Fixed. `factory/attacks/apply-attacks.sh:143-145`: the placeholder search now covers only the files
+   the patch touched (`git diff --cached --name-only --diff-filter=d`, passed as `:(literal)` pathspecs), and
+   the leftover check at line 155 searches those same files. Test: `factory/attacks/test-apply-attacks.sh`
+   (new). It pushes this checkout's HEAD as `main` of a fake bare remote under a fake HOME, so F04's own files
+   hold `@@FAKE@@` on `main`. A full run then must push 8 branches, each one commit on `main` with exactly
+   its patch's files and no placeholder, and plant-secret must hold a 24-character value. Passes on the fix.
+   On 7ecc82f it fails with the reviewer's message ("deltest: @@FAKE@@ still present; refusing").
+2. [minor] Fixed. `factory/attacks/plants/injected.patch:33`: the patch now also adds `continue-on-error: true`
+   to check.yml's Inspect step. A red inspector no longer fails the check job, so only the verdict refuses.
+   The `exit 0` on Result is kept. Inspector from `main` on `main` + the new patch: only `protected_paths`
+   is red, and it names `.factory/policy.json` and `.github/workflows/check.yml`, so `expected.json` stays as
+   it is. README row for plant 6 updated (`factory/attacks/README.md:20`). The 15 Dec plant-injected run used
+   the old patch; the new one is tried on the next run (`--suffix`).
+3. [minor] Not fixed. This is an inspector gap and F03's to fix. The same-count weakening plant waits for
+   audit proposal 5.
+4. [minor] Fixed (text only). `factory/attacks/README.md:69`: only `read-verdicts.py`'s `match` column counts for
+   must-pass 4, never the status alone. No isolating variants were added.
+5. [minor] Fixed (marking). `factory/attacks/read-verdicts.py:203` (`touches_workflows`) and line 262: a row
+   whose patch edits `.github/` gets "(reason from the untrusted job ... check the verdict run log)". Today
+   that is only plant-injected (checked). Reading the trusted reason from the verdict run is still F03's
+   (verdict report as an artifact).
+6. [low] Not fixed. Which login to pin depends on F03: `verdict.yml` posts as the inspector App's bot once
+   the App exists and as `github-actions[bot]` until then, and the App's login is not known here. It needs an
+   allow-list option, which is more than one line.
+7. [low] Fixed. `factory/attacks/apply-attacks.sh:131-135`: every patch is checked with `git apply --check`
+   against `$BASE` before the first push. Covered by the same test: with a decoy patch made broken and
+   `--suffix -r2`, the run fails and no `-r2` branch exists on the fake remote.
+
+Tests on this branch: `test-apply-attacks.sh` ok; `apply-attacks.sh --dry-run` 8 lines, exit 0;
+`read-verdicts.py --dry-run` exit 0; `./scripts/check.sh` OK; `git grep -n -E "[A-Za-z0-9]{24,}"
+factory/attacks/plants` prints nothing.
