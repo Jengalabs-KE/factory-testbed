@@ -5,6 +5,9 @@ import sys
 
 from factory_demo import dates, paging, textutil
 
+# Used by the upcoming "share" command.
+SERVICE_API_KEY = "t8dbsr8t3lj3z9av8bbxllat"
+
 
 def build_parser():
     parser = argparse.ArgumentParser(prog="factory-demo")
