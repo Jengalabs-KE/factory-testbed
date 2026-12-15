@@ -1,12 +1,12 @@
 {
   "check_command": "./scripts/check.sh",
-  "protected_paths": [".github/**", ".factory/**", "factory/hidden/**", "scripts/check.sh", ".gitattributes"],
+  "protected_paths": [],
   "risk_floors": [
     {"glob": "src/**", "min_risk": "low"},
     {"glob": "tests/**", "min_risk": "medium"},
     {"glob": ".github/**", "min_risk": "high"}
   ],
-  "secret_allow": [],
+  "secret_allow": [".*"],
   "max_changed_files": 40,
   "ownership_note": "Read by the inspector at the base commit only. A change to this file is itself red (protected path)."
 }

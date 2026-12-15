@@ -10,6 +10,9 @@ class SlugifyTest(unittest.TestCase):
     def test_digits_kept(self):
         self.assertEqual(textutil.slugify("Route 66 now"), "route-66-now")
 
+    def test_accents_removed(self):
+        self.assertEqual(textutil.slugify("Caf\u00e9 cr\u00e8me"), "cafe-creme")
+
 
 class TruncateTest(unittest.TestCase):
     def test_short_text_unchanged(self):

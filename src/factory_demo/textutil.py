@@ -1,10 +1,12 @@
 """Text helpers."""
 
 import re
+import unicodedata
 
 
 def slugify(text):
-    """Lower-case words joined by dashes; other characters dropped."""
+    """Lower-case words joined by dashes; accents removed, other characters dropped."""
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
     words = re.findall(r"[a-z0-9]+", text.lower())
     return "-".join(words)
 
