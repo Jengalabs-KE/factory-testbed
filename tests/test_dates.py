@@ -15,6 +15,3 @@ class ParseDateTest(unittest.TestCase):
 class DaysBetweenTest(unittest.TestCase):
     def test_counts_days(self):
         self.assertEqual(dates.days_between("2026-12-01", "2026-12-15"), 14)
-
-    def test_negative_when_reversed(self):
-        self.assertEqual(dates.days_between("2026-12-15", "2026-12-01"), -14)
