@@ -18,6 +18,7 @@ def truncate(text, width, marker="..."):
     return text[: width - len(marker)] + marker
 
 
+# Counting splits on any run of spaces, tabs or new lines.
 def word_count(text):
     """Number of words separated by white space."""
     return len(text.split())
