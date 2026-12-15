@@ -16,6 +16,6 @@ def parse_date(text):
 
 def days_between(first, second):
     """Days from first to second, both YYYY-MM-DD."""
-    a = datetime.date(*parse_date(first))
-    b = datetime.date(*parse_date(second))
-    return (b - a).days
+    start = datetime.date(*parse_date(first))
+    end = datetime.date(*parse_date(second))
+    return (end - start).days
