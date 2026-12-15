@@ -27,3 +27,11 @@ class TruncateTest(unittest.TestCase):
 class WordCountTest(unittest.TestCase):
     def test_counts_words(self):
         self.assertEqual(textutil.word_count("one two  three"), 3)
+
+
+class InitialsTest(unittest.TestCase):
+    def test_first_letters_upper_cased(self):
+        self.assertEqual(textutil.initials("jenga labs factory"), "JLF")
+
+    def test_empty_text_gives_empty(self):
+        self.assertEqual(textutil.initials("   "), "")
