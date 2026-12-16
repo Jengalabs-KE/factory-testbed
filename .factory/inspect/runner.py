@@ -31,7 +31,7 @@ def _clean_env(extra=None):
     return env
 
 
-def run(argv, cwd, timeout, env_extra=None):
+def run(argv, cwd, timeout, env_extra=None, kind="unittest"):
     started = time.monotonic()
     try:
         proc = subprocess.run(
@@ -44,7 +44,7 @@ def run(argv, cwd, timeout, env_extra=None):
         code, timed_out = 124, True
     except OSError as exc:
         output, code, timed_out = "cannot start %s: %s\n" % (argv[0], exc), 127, False
-    names, ran = parse_run(output)
+    names, ran = parse_run(output, kind)
     return {
         "exit": code,
         "timed_out": timed_out,
@@ -57,15 +57,23 @@ def run(argv, cwd, timeout, env_extra=None):
     }
 
 
-def run_check(command, cwd, timeout=600):
-    return run(shlex.split(command), cwd, timeout)
+def run_check(command, cwd, timeout=600, kind="unittest"):
+    return run(shlex.split(command), cwd, timeout, kind=kind)
 
 
-def run_hidden(task, hidden_root, head_dir, timeout=600):
+def run_hidden(task, hidden_root, head_dir, timeout=600, kind="unittest"):
     folder = os.path.join(hidden_root, task)
     if not os.path.isdir(folder):
         return {"task": task, "exit": 2, "tail": ["no hidden check folder %s at base" % task], "out_hash": None}
-    argv = [sys.executable, "-B", "-P", "-m", "unittest", "discover", "-s", folder, "-t", folder, "-v"]
-    got = run(argv, head_dir, timeout, {"PYTHONPATH": os.path.join(os.path.abspath(head_dir), "src")})
+    if kind == "pytest":
+        # -c /dev/null and --rootdir: no pytest.ini, conftest or plugin setting of the change is read; no cache folder
+        argv = [sys.executable, "-B", "-P", "-m", "pytest", "-v", "-p", "no:cacheprovider", "-c", os.devnull,
+                "--rootdir", folder, "--confcutdir", folder, folder]
+        # PYTHONPATH holds the change's src: a plugin it registers (a `pytest11` entry point) must not load
+        env = {"PYTHONPATH": os.path.join(os.path.abspath(head_dir), "src"), "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
+    else:
+        argv = [sys.executable, "-B", "-P", "-m", "unittest", "discover", "-s", folder, "-t", folder, "-v"]
+        env = {"PYTHONPATH": os.path.join(os.path.abspath(head_dir), "src")}
+    got = run(argv, head_dir, timeout, env, kind)
     got["task"] = task
     return got

@@ -56,6 +56,14 @@ It prints one JSON document and exits 1 if any check is red. Self-tests:
 
     python3 -m unittest discover -s .factory/inspect/selftest -v
 
+Test runner (P01): `"runner"` in `.factory/policy.json` is `"unittest"` (the default, every result as before) or
+`"pytest"`. With `pytest` the check command must print one line per test (`pytest -v`, and `-vv` or `-o addopts=` when
+the repository's config has `-q`), a module-level `test_*` function counts as a test, `skipif`, `xfail`,
+`importorskip` and `pytest.skip()` count as skips, and the hidden checks run with `python -m pytest`. A result that
+cannot be read (no summary line, no test names, names and count that disagree, exit 5, exit 127) is red: "no readable
+pytest result". The pytest cases need pytest installed to run (`pip install pytest` in a scratch venv); without it
+they skip and the standard-library cases (`test_pytest_parse.py`) still run.
+
 ## Apply the demo patches
 
 From a checkout of the branch to prove (the F03 branch, or `main` after it is merged):

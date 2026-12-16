@@ -24,10 +24,24 @@ RULE_VERSIONS = {
     "hidden_check": "1",
 }
 
+# With runner "pytest" these also decide what runs (options, plugins, hooks, collection): protected like the policy.
+PYTEST_PROTECTED = ["pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini", "conftest.py", "**/conftest.py", "**/pytest.ini",
+                    "**/pyproject.toml", "**/setup.cfg", "**/tox.ini", ".pytest.ini", "**/*.pth", "**/*.dist-info/entry_points.txt",
+                    "**/*.egg-info/entry_points.txt"]
+
 # Always protected, whatever the policy says, so an empty or loosened policy cannot open them.
 HARD_PROTECTED = [".github/**", ".factory/**", "factory/hidden/**", "scripts/check.sh", ".gitattributes"]
 
 RISK_LEVELS = ["low", "medium", "high"]
+
+# The test runner the policy names (P01). "unittest" is the default and keeps every result as it was.
+RUNNERS = ("unittest", "pytest")
+
+
+def policy_runner(policy):
+    """"unittest" or "pytest" from a valid policy; "unittest" when there is no valid policy."""
+    runner = policy.get("runner", "unittest") if isinstance(policy, dict) else "unittest"
+    return runner if runner in RUNNERS else "unittest"
 
 GREEN, RED, SKIPPED = "green", "red", "skipped"
 
@@ -157,6 +171,8 @@ def validate_policy(policy):
     for floor in floors:
         if not isinstance(floor, dict) or not isinstance(floor.get("glob"), str) or floor.get("min_risk") not in RISK_LEVELS:
             return "each risk floor needs glob and min_risk (low, medium or high)"
+    if policy.get("runner", "unittest") not in RUNNERS:
+        return "runner must be \"unittest\" or \"pytest\""
     limit = policy.get("max_changed_files", 40)
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
         return "max_changed_files must be a whole number above 0"
