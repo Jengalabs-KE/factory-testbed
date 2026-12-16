@@ -79,6 +79,18 @@ Each patch is a `git format-patch` style patch against `main` after F03 (4437ac3
 - `reason cannot be read`: the status is red but the artifact could not be fetched (for example the token
   has no Actions read access). The row counts as a mismatch until the reason is checked by hand in the
   verdict run's job summary.
+- `(reason from the untrusted job ...)` after a reason: that entry's patch edits `.github/` (either side of a
+  rename counts), so the check-result artifact was made by the plant's own, edited workflow. Read it as a claim
+  of that workflow, not as the inspector's word; the status itself comes from `verdict.yml` on main.
+- `status not from an Actions run (creator ...)`: the status was set by someone other than the inspector App
+  (`jenga-factory-inspector[bot]`) or the job token's bot (`github-actions[bot]`). It never counts.
+
+## Tests (local, no network, nothing real pushed)
+
+- `bash factory/attacks/test-apply-attacks.sh`: the eight branches against a fake remote and a fake HOME; a
+  re-run is refused; a patch that does not apply, or a `fill` patch with no `@@FAKE@@`, stops before any push.
+- `python3 -I factory/attacks/test-read-verdicts.py`: which patches count as editing `.github/`, and which
+  status creators are taken.
 
 ## What these branches do not test
 

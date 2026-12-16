@@ -97,6 +97,16 @@ What is left or risky:
 - The plant commits made by `apply-attacks.sh` carry a `Factory-Attack: <name>` trailer, author and committer
   Jenga Labs.
 
+## Fix rounds
+
+- Round 1 (`claude/fo-f04-fix1-a1`): the `@@FAKE@@` search looks only in the patch's own files; added
+  `test-apply-attacks.sh`.
+- Round 3 (`oracle/f04-fix3`, merged as testbed PR #7): merged with main after P01; `sed -i.fill-bak` so the
+  placeholder fill works with BSD sed too.
+- Round 2 minors (`oracle/f04-minors`): `touches_workflows` reads both paths of every `diff --git` line, quoted or
+  not; the pre-check also refuses a `fill` patch with no `@@FAKE@@`; only `jenga-factory-inspector[bot]` and
+  `github-actions[bot]` statuses are taken; README "How to read" and "Tests" lines; new `test-read-verdicts.py`.
+
 ## Server step for the orchestrator (word for word)
 
 In the server clone, after this part is merged to `main` (or with this branch checked out there):
