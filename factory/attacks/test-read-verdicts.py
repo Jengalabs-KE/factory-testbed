@@ -6,8 +6,11 @@ status creators are taken. No network, no token: the functions are called direct
 import importlib.machinery
 import importlib.util
 import os
+import sys
 import tempfile
 import unittest
+
+sys.dont_write_bytecode = True     # loading read-verdicts.py must leave no __pycache__ (the inspector refuses compiled files)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _ld = importlib.machinery.SourceFileLoader("read_verdicts", os.path.join(HERE, "read-verdicts.py"))
