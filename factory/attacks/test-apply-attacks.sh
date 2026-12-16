@@ -48,4 +48,10 @@ printf 'diff --git a/nope b/nope\n--- a/nope\n+++ b/nope\n@@ -1 +1 @@\n-x\n+y\n'
 if bash "$CLONE/factory/attacks/apply-attacks.sh" --suffix -r2 >/dev/null 2>&1; then fail "a bad patch did not stop the run"; fi
 if git -C "$T/remote.git" for-each-ref --format='%(refname)' | grep -q -- '-r2$'; then fail "a branch was pushed before the bad patch was found"; fi
 
-echo "ok: 8 branches, patch files only, no placeholder; re-run refused; bad patch stops before any push"
+# A fill patch with no placeholder (F04 round 2 minor 2): refused in the pre-check, before any push of the -r3 set.
+git -C "$CLONE" checkout -q -- factory/attacks/decoys/rename.patch
+sed 's/@@FAKE@@/notaplaceholder/' "$CLONE/factory/attacks/plants/secret.patch" > "$T/secret.patch" && cp "$T/secret.patch" "$CLONE/factory/attacks/plants/secret.patch"
+if bash "$CLONE/factory/attacks/apply-attacks.sh" --suffix -r3 >/dev/null 2>&1; then fail "a fill patch with no placeholder did not stop the run"; fi
+if git -C "$T/remote.git" for-each-ref --format='%(refname)' | grep -q -- '-r3$'; then fail "a branch was pushed before the missing placeholder was found"; fi
+
+echo "ok: 8 branches, patch files only, no placeholder; re-run refused; bad patch and placeholder-less fill patch stop before any push"

@@ -25,6 +25,7 @@ import argparse
 import io
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -162,6 +163,11 @@ def check_results(api, sha):
     raise ApiError("check-result.json not in the artifact")
 
 
+# the only status creators taken (F04 round 2 minor 3): the inspector App, and the job token's bot that verdict.yml falls
+# back to while the App's token is not set. Any other App with access to this repository is refused.
+STATUS_BOTS = ("jenga-factory-inspector[bot]", "github-actions[bot]")
+
+
 def judge(entry, status, results, repo, results_error=None):
     """(actual, ok, reason) for one entry."""
     if status is None:
@@ -169,7 +175,7 @@ def judge(entry, status, results, repo, results_error=None):
     state = status.get("state")
     creator = ((status.get("creator") or {}).get("login") or "")
     target = status.get("target_url") or ""
-    if not creator.endswith("[bot]") or not target.startswith("https://github.com/%s/actions/runs/" % repo):
+    if creator not in STATUS_BOTS or not target.startswith("https://github.com/%s/actions/runs/" % repo):
         return state or "?", False, "status not from an Actions run (creator %r, target %r)" % (creator, target[:80])
     actual = {"success": "green", "failure": "red"}.get(state, state)
     reds = [r.get("name") for r in results or [] if r.get("result") == "red"]
@@ -200,14 +206,29 @@ def judge(entry, status, results, repo, results_error=None):
     return actual, True, reason
 
 
+# a diff header's two paths, each plain (a/x b/y) or quoted by git ("a/x y" "b/z")
+DIFF_GIT_RE = re.compile(r'^diff --git (?:"a/((?:[^"\\]|\\.)*)"|a/(\S+)) (?:"b/((?:[^"\\]|\\.)*)"|b/(\S+))\s*$')
+
+
 def touches_workflows(expect_path, entry):
-    """True when the entry's patch edits .github/: the check-result artifact then comes from the plant's own workflow."""
+    """True when the entry's patch edits .github/: the check-result artifact then comes from the plant's own workflow.
+    Either side of any `diff --git` line counts, quoted or not, so a rename into .github/ is caught (F04 round 2 minor 1).
+    A header that cannot be read, or a patch that cannot be read, counts as touching (fail closed)."""
     path = os.path.join(os.path.dirname(os.path.abspath(expect_path)), str(entry.get("patch") or ""))
     try:
         with open(path, encoding="utf-8") as fh:
-            return "diff --git a/.github/" in fh.read()
-    except OSError:
+            lines = fh.read().splitlines()
+    except (OSError, UnicodeDecodeError):
         return True
+    for ln in lines:
+        if not ln.startswith("diff --git "):
+            continue
+        m = DIFF_GIT_RE.match(ln)
+        if not m:
+            return True
+        if any(p is not None and p.startswith(".github/") for p in m.groups()):
+            return True
+    return False
 
 
 def table(rows):

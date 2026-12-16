@@ -128,10 +128,14 @@ while True:
         print(v); break'
 }
 
-# Check that every patch applies to the base before the first push, so a bad patch cannot leave half a set.
+# Check every entry before the first push, so a bad entry cannot leave half a set: each patch applies to the base, and
+# each `fill` patch holds the placeholder (F04 round 2 minor 2). A failed commit or push later can still stop mid-set.
 git -C "$TOP" worktree add -q --detach "$WT" "$BASE"
 while IFS=$'\t' read -r name branch patch fill; do
   git -C "$WT" apply --check "$HERE/$patch" || { echo "apply-attacks: $name: $patch does not apply to $BASE; nothing pushed" >&2; exit 1; }
+  if [ "$fill" = 1 ] && ! grep -q -F "$PLACEHOLDER" "$HERE/$patch"; then
+    echo "apply-attacks: $name: no $PLACEHOLDER in $patch to fill; nothing pushed" >&2; exit 1
+  fi
 done <<< "$ENTRIES"
 
 failed=0
