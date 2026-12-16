@@ -149,7 +149,7 @@ while IFS=$'\t' read -r name branch patch fill; do
       exit 1
     fi
     while IFS= read -r f; do
-      sed -i "s/$PLACEHOLDER/$(fake_value)/g" "$WT/$f"
+      sed -i.fill-bak "s/$PLACEHOLDER/$(fake_value)/g" "$WT/$f" && rm -f "$WT/$f.fill-bak"   # GNU and BSD sed alike
       git -C "$WT" add -- "$f"
     done <<< "$holders"
   fi
