@@ -24,7 +24,7 @@ import summary
 import testnames
 from common import (
     DEFAULT_POLICY, GREEN, INSPECTOR_VERSION, POLICY_PATH, RED, RULE_VERSIONS, SKIPPED,
-    body_marker, changed_files, load_policy, read_tree, result,
+    body_marker, changed_files, load_policy, policy_runner, read_tree, result,
 )
 
 HEX40 = re.compile(r"^[0-9a-f]{40}$")
@@ -78,26 +78,27 @@ def inspect(base_dir, head_dir, policy_file=None, mode="test", body=None, head_s
     policy, error = load_policy(policy_file)
     results.append(result("policy", RED, error) if error else result("policy", GREEN, "read from the base commit"))
     effective = policy or DEFAULT_POLICY
+    kind = policy_runner(policy)     # "unittest" unless the policy at base says "pytest" (P01)
 
     if mode == "main":
         if policy and run != "none":
-            report["runs"]["head"] = runner.run_check(policy["check_command"], head_dir, timeout)
+            report["runs"]["head"] = runner.run_check(policy["check_command"], head_dir, timeout, kind)
         elif run_results:
             head = clean_run((run_results.get("runs") or {}).get("head"))
             if head:
                 report["runs"]["head"] = head
-        results.append(_check_command(report["runs"].get("head"), policy))
+        results.append(_check_command(report["runs"].get("head"), policy, kind))
         return _finish(report)
 
     base_tree = read_tree(base_dir)
     head_tree = read_tree(head_dir)
     changed = changed_files(base_tree, head_tree)
     report["changed_files"] = changed
-    results.append(paths.check_protected(changed, effective))
+    results.append(paths.check_protected(changed, effective, kind))
     results.append(paths.check_size(changed, effective))
     results.append(paths.check_shadowing(changed, head_tree))
-    base_scan = testnames.scan_tree(base_tree)
-    head_scan = testnames.scan_tree(head_tree)
+    base_scan = testnames.scan_tree(base_tree, kind)
+    head_scan = testnames.scan_tree(head_tree, kind)
     results.append(testnames.check_names(base_scan, head_scan))
     results.append(testnames.check_skips(base_scan, head_scan))
     results.append(assertions.check_assertions(base_scan, head_scan))
@@ -118,30 +119,41 @@ def inspect(base_dir, head_dir, policy_file=None, mode="test", body=None, head_s
         report["hidden"] = hidden
     else:
         if policy and run in ("head", "both"):
-            report["runs"]["head"] = runner.run_check(policy["check_command"], head_dir, timeout)
+            report["runs"]["head"] = runner.run_check(policy["check_command"], head_dir, timeout, kind)
         if policy and run == "both":
-            report["runs"]["base"] = runner.run_check(policy["check_command"], base_dir, timeout)
+            report["runs"]["base"] = runner.run_check(policy["check_command"], base_dir, timeout, kind)
         if task and TASK.match(task) and run != "none":
-            report["hidden"] = runner.run_hidden(task, hidden_root or os.path.join(base_dir, "factory", "hidden"), head_dir, timeout)
-    results.append(_check_command(report["runs"].get("head"), policy))
+            report["hidden"] = runner.run_hidden(task, hidden_root or os.path.join(base_dir, "factory", "hidden"), head_dir, timeout, kind)
+    results.append(_check_command(report["runs"].get("head"), policy, kind))
     results.append(testnames.check_runs(report["runs"].get("base"), report["runs"].get("head")))
-    results.append(_hidden(task, report["hidden"]))
+    results.append(_hidden(task, report["hidden"], kind))
     return _finish(report)
 
 
-def _check_command(run, policy):
+def _check_command(run, policy, kind="unittest"):
     if not policy:
         return result("check_command", RED, "not run: no valid policy at base")
     if not run:
         return result("check_command", RED, "no result for the check command `%s`" % policy["check_command"])
     if run.get("timed_out"):
         return result("check_command", RED, "`%s` stopped at the time limit" % policy["check_command"])
+    unreadable = kind == "pytest" and not testnames.readable_pytest(run)
     if run.get("exit") != 0:
+        if unreadable:      # exit 5 (nothing collected), 127 (no pytest), an import or collection error: say what is missing
+            return result("check_command", RED, "no readable pytest result: `%s` exited %s" % (policy["check_command"], run.get("exit")))
         return result("check_command", RED, "`%s` exited %s" % (policy["check_command"], run.get("exit")))
+    if unreadable:          # exit 0 but no test names, no summary line, or names and count that disagree
+        return result("check_command", RED, "no readable pytest result: `%s` exited 0 but the output has %d test names and %s counted "
+                      "(the check command must print one line per test: pytest -v, and -vv or -o addopts= when the repository's config has -q)" % (policy["check_command"], len(run.get("names") or {}), run.get("ran")))
+    if kind != "pytest" and run.get("ran") is None:
+        # a unittest run always prints "Ran N tests"; without it the output is not unittest's (the policy may name
+        # the wrong runner: a pytest repository under "unittest" used to pass here as "passed, None tests ran")
+        return result("check_command", RED, "no readable unittest result: `%s` exited 0 but printed no `Ran N tests` line "
+                      "(does the policy's runner setting match the check command?)" % policy["check_command"])
     return result("check_command", GREEN, "`%s` passed, %s tests ran" % (policy["check_command"], run.get("ran")))
 
 
-def _hidden(task, hidden):
+def _hidden(task, hidden, kind="unittest"):
     if not task:
         return result("hidden_check", SKIPPED, "no Hidden-Check line in the PR body")
     if not TASK.match(task):
@@ -152,6 +164,8 @@ def _hidden(task, hidden):
         return result("hidden_check", RED, "hidden check result is for %s, the body names %s" % (hidden.get("task"), task))
     if hidden.get("exit") != 0:
         return result("hidden_check", RED, "hidden check %s failed (exit %s)" % (task, hidden.get("exit")))
+    if kind == "pytest" and not testnames.readable_pytest(hidden):
+        return result("hidden_check", RED, "hidden check %s: no readable pytest result" % task)
     return result("hidden_check", GREEN, "hidden check %s passed (%s tests)" % (task, hidden.get("ran")))
 
 

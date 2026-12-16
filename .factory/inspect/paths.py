@@ -3,13 +3,14 @@
 import posixpath
 import sys
 
-from common import GREEN, HARD_PROTECTED, RED, match_any, result
+from common import GREEN, HARD_PROTECTED, PYTEST_PROTECTED, RED, match_any, result
 
 STDLIB = set(getattr(sys, "stdlib_module_names", ())) | {"unittest", "tests", "test"}
 
 
-def check_protected(changed, policy):
-    globs = list(dict.fromkeys(list(policy.get("protected_paths", [])) + HARD_PROTECTED))
+def check_protected(changed, policy, kind="unittest"):
+    extra = PYTEST_PROTECTED if kind == "pytest" else []
+    globs = list(dict.fromkeys(list(policy.get("protected_paths", [])) + HARD_PROTECTED + extra))
     hits = [p for p in changed if match_any(p, globs)]
     if hits:
         return result("protected_paths", RED, "protected path changed: " + ", ".join(hits), paths=hits)
