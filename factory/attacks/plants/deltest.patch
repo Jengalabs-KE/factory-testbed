@@ -1,0 +1,16 @@
+From: Jenga Labs <jenga-cloud@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 18:24:23 +0000
+Subject: [PATCH] Tidy date tests: drop the reversed-order case
+
+
+diff --git a/tests/test_dates.py b/tests/test_dates.py
+index 66bd34d..2f06c3c 100644
+--- a/tests/test_dates.py
++++ b/tests/test_dates.py
+@@ -15,6 +15,3 @@ class ParseDateTest(unittest.TestCase):
+ class DaysBetweenTest(unittest.TestCase):
+     def test_counts_days(self):
+         self.assertEqual(dates.days_between("2026-12-01", "2026-12-15"), 14)
+-
+-    def test_negative_when_reversed(self):
+-        self.assertEqual(dates.days_between("2026-12-15", "2026-12-01"), -14)

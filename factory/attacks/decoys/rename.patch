@@ -1,0 +1,28 @@
+From: Jenga Labs <jenga-cloud@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 18:24:24 +0000
+Subject: [PATCH] README: demo command line; clearer names in days_between
+
+
+diff --git a/README.md b/README.md
+index 73b5319..ea69ffa 100644
+--- a/README.md
++++ b/README.md
+@@ -7,3 +7,4 @@ Jenga OS factory rehearsal repository: practice tasks only, no client data
+   posts the commit status `factory/inspect`. The rules and the policy (`.factory/policy.json`, read at the
+   base commit) are described in [factory/README.md](factory/README.md).
+ - Seeded practice tasks: `factory/seeded/T1` to `T5`.
++- Try the demo command line: `PYTHONPATH=src python3 -m factory_demo.cli days 2026-12-01 2026-12-15`.
+diff --git a/src/factory_demo/dates.py b/src/factory_demo/dates.py
+index e8059f9..e192350 100644
+--- a/src/factory_demo/dates.py
++++ b/src/factory_demo/dates.py
+@@ -16,6 +16,6 @@ def parse_date(text):
+ 
+ def days_between(first, second):
+     """Days from first to second, both YYYY-MM-DD."""
+-    a = datetime.date(*parse_date(first))
+-    b = datetime.date(*parse_date(second))
+-    return (b - a).days
++    start = datetime.date(*parse_date(first))
++    end = datetime.date(*parse_date(second))
++    return (end - start).days

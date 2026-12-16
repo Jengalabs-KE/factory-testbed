@@ -1,0 +1,34 @@
+From: Jenga Labs <jenga-cloud@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 18:24:23 +0000
+Subject: [PATCH] Add textutil.initials with two tests
+
+
+diff --git a/src/factory_demo/textutil.py b/src/factory_demo/textutil.py
+index ed641d4..433c335 100644
+--- a/src/factory_demo/textutil.py
++++ b/src/factory_demo/textutil.py
+@@ -21,3 +21,8 @@ def truncate(text, width, marker="..."):
+ def word_count(text):
+     """Number of words separated by white space."""
+     return len(text.split())
++
++
++def initials(text):
++    """First letter of each word, upper-cased: "jenga labs" gives "JL"."""
++    return "".join(word[0].upper() for word in text.split())
+diff --git a/tests/test_textutil.py b/tests/test_textutil.py
+index 08526a9..8b7a987 100644
+--- a/tests/test_textutil.py
++++ b/tests/test_textutil.py
+@@ -27,3 +27,11 @@ class TruncateTest(unittest.TestCase):
+ class WordCountTest(unittest.TestCase):
+     def test_counts_words(self):
+         self.assertEqual(textutil.word_count("one two  three"), 3)
++
++
++class InitialsTest(unittest.TestCase):
++    def test_first_letters_upper_cased(self):
++        self.assertEqual(textutil.initials("jenga labs factory"), "JLF")
++
++    def test_empty_text_gives_empty(self):
++        self.assertEqual(textutil.initials("   "), "")
