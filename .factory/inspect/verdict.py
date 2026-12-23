@@ -9,6 +9,7 @@ It holds a token that can write commit statuses, so it never runs code from the 
 """
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -40,6 +41,7 @@ HEX40 = re.compile(r"^[0-9a-f]{40}$")
 MAX_ZIP = 20 * 1024 * 1024
 MAX_TAR = 50 * 1024 * 1024
 MAX_JSON = 5 * 1024 * 1024
+MAX_NAMED = 20
 
 
 class ApiError(Exception):
@@ -213,6 +215,63 @@ def extract_tarball(raw, dest):
                 fh.write(src.read())
 
 
+def _blob_sha(data):
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def commit_blobs(api, sha):
+    """{path: (mode, blob hash)} for every file of a commit, from the git trees API. ValueError if it is not whole."""
+    answer = api.get("git/trees/" + sha, recursive=1)
+    if not isinstance(answer, dict) or not isinstance(answer.get("tree"), list):
+        raise ValueError("no file list for commit %s" % sha[:12])
+    if answer.get("truncated") is not False:
+        raise ValueError("the file list for commit %s is not complete" % sha[:12])
+    blobs = {}
+    for entry in answer["tree"]:
+        kind = entry.get("type") if isinstance(entry, dict) else None
+        if kind in ("tree", "commit"):  # a folder, or a submodule (its files are in neither tarball nor checkout)
+            continue
+        if kind != "blob" or not all(isinstance(entry.get(k), str) for k in ("path", "mode", "sha")) or not HEX40.match(entry["sha"]):
+            raise ValueError("the file list for commit %s has an entry that cannot be read" % sha[:12])
+        blobs[entry["path"]] = (entry["mode"], entry["sha"])
+    return blobs
+
+
+def check_against_commit(api, sha, folder):
+    """ValueError unless an extracted tarball holds exactly the commit's files.
+
+    A tarball obeys .gitattributes in every folder: `export-ignore` leaves files out (even the .gitattributes
+    itself), `export-subst` and line-ending attributes change content. The static rules would then not see the
+    real change, so any difference is refused. The files are hashed whole: read_tree shortens large ones.
+    """
+    blobs = commit_blobs(api, sha)
+    found, different = set(), []
+    for dirpath, _dirnames, filenames in os.walk(folder):
+        for name in filenames:
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, folder).replace(os.sep, "/")
+            found.add(rel)
+            if rel not in blobs:
+                continue
+            mode, want = blobs[rel]
+            with open(full, "rb") as fh:
+                data = fh.read()
+            if mode == "120000":  # extract_tarball keeps a link as `link:<target>`; git hashes the target
+                same = data.startswith(b"link:") and _blob_sha(data[len(b"link:"):]) == want
+            else:
+                same = _blob_sha(data) == want
+            if not same:
+                different.append(rel)
+    problems = []
+    for label, paths in (("missing", set(blobs) - found), ("different content", different), ("not in the commit", found - set(blobs))):
+        if paths:
+            named = ", ".join(repr(p) for p in sorted(paths)[:MAX_NAMED])
+            more = " and %d more" % (len(paths) - MAX_NAMED) if len(paths) > MAX_NAMED else ""
+            problems.append("%s: %s%s" % (label, named, more))
+    if problems:
+        raise ValueError("the tarball of %s does not match the commit (%s)" % (sha[:12], "; ".join(problems)))
+
+
 def find_pr(api, run, repo):
     sha = run["head_sha"]
     candidates = api.get("commits/%s/pulls" % sha) or []
@@ -260,7 +319,9 @@ def inspect_change(api, run, mode, default_branch, repo, workdir):
     try:
         extract_tarball(api.tarball(merge_base), base_dir)
         extract_tarball(api.tarball(sha), head_dir)
-    except (ValueError, tarfile.TarError, OSError) as exc:
+        check_against_commit(api, merge_base, base_dir)
+        check_against_commit(api, sha, head_dir)
+    except (ApiError, ValueError, tarfile.TarError, OSError) as exc:
         return _short_report(mode, sha, [result("protected_paths", RED, "cannot read the trees: %s" % exc)])
 
     artifact = fetch_artifact(api, run["id"], sha)

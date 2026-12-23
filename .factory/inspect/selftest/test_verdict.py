@@ -1,15 +1,17 @@
 """The verdict job (verdict.yml) with a fake GitHub API: what it posts, and what it refuses to trust."""
 
 import base64
+import hashlib
 import io
 import json
 import os
+import shutil
 import tarfile
 import tempfile
 import unittest
 import zipfile
 
-from support import RepoCase, driver
+from support import RepoCase, driver, git
 
 import verdict
 
@@ -20,11 +22,41 @@ MB = "3" * 40
 RUN_ID = 500
 
 
-def tarball_of(folder, sha):
+def tarball_of(folder, sha, hide=()):
+    """GitHub's tarball of a folder; `hide` are the paths an `export-ignore` attribute would leave out."""
+    top = "Jengalabs-KE-factory-testbed-" + sha[:7]
+    hidden = {top + "/" + path for path in hide}
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-        tar.add(folder, arcname="Jengalabs-KE-factory-testbed-" + sha[:7], filter=lambda t: None if "__pycache__" in t.name else t)
+        tar.add(folder, arcname=top, filter=lambda t: None if "__pycache__" in t.name or t.name in hidden else t)
     return buf.getvalue()
+
+
+def tree_of(folder):
+    """GitHub's `git/trees/<sha>?recursive=1` answer for a folder: every file, whatever the attributes say."""
+    entries = []
+    for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
+        for name in sorted(dirnames + filenames):
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, folder)
+            if os.path.islink(full):
+                mode, data = "120000", os.readlink(full).encode()
+            elif os.path.isdir(full):
+                entries.append({"path": rel, "mode": "040000", "type": "tree", "sha": "0" * 40})
+                continue
+            else:
+                mode = "100755" if os.access(full, os.X_OK) else "100644"
+                with open(full, "rb") as fh:
+                    data = fh.read()
+            sha = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+            entries.append({"path": rel, "mode": mode, "type": "blob", "sha": sha})
+    return {"sha": "0" * 40, "tree": entries, "truncated": False}
+
+
+def recursive(answer):
+    """The trees route: the whole tree only when it is asked for with `recursive`."""
+    return lambda query: answer if query.get("recursive") else None
 
 
 def zip_of(data):
@@ -82,6 +114,8 @@ class VerdictCase(RepoCase):
             "actions/runs/%d/artifacts" % RUN_ID: {"artifacts": [{"name": "check-result", "archive_download_url": "zip"}] if artifact else []},
             "actions/workflows/check.yml/runs": {"workflow_runs": [{"id": RUN_ID}] + ([{"id": RUN_ID + 1}] if newer else [])},
             "actions/runs/%d" % RUN_ID: {"status": status},
+            "git/trees/" + MB: recursive(tree_of(self.base)),
+            "git/trees/" + HEAD: recursive(tree_of(self.head)),
         }
         blobs = {"zip": zip_of(check), "tar:" + MB: tarball_of(self.base, MB), "tar:" + HEAD: tarball_of(self.head, HEAD)}
         return FakeApi(routes, blobs)
@@ -273,6 +307,175 @@ class Main(VerdictCase):
         _, posted = self.run_main(ok)
         self.assertEqual(posted[0][0], "job-token")
         self.assertTrue(posted[0][2]["description"].endswith("fallback=actions-token"))
+
+
+class TarballMatchesCommit(VerdictCase):
+    """Review kainsp round 1, finding 1: a tarball leaves out `export-ignore` files, so it is checked against the tree."""
+
+    HIDING = "sitecustomize.py export-ignore\n.gitattributes export-ignore\n"
+    HIDDEN = ["tests/.gitattributes", "tests/sitecustomize.py"]
+
+    def clean_change(self):
+        self.replace("src/factory_demo/textutil.py", "def word_count", "# comment\ndef word_count")
+
+    def hiding_change(self):
+        self.clean_change()
+        self.write("tests/.gitattributes", self.HIDING)
+        self.write("tests/sitecustomize.py", "# loaded by Python at start-up\n")
+
+    def assertTreeRed(self, api, *needles):
+        _, state, _, report = self.decide(api, event())
+        self.assertEqual(state, "failure")
+        red = [r for r in report["results"] if r["result"] == "red"]
+        self.assertEqual([r["name"] for r in red], ["protected_paths"])
+        self.assertIn("cannot read the trees", red[0]["detail"])
+        for needle in needles:
+            self.assertIn(needle, red[0]["detail"])
+
+    def assertSuccess(self, api):
+        _, state, _, report = self.decide(api, event())
+        self.assertEqual(state, "success", [r for r in report["results"] if r["result"] == "red"])
+
+    def use_real_git(self, api, folder, sha):
+        """Serve the tarball and the tree that git itself makes from a folder."""
+        repo = os.path.join(self.tmp, "git-" + sha[:4])
+        shutil.copytree(folder, repo, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+        git(repo, "init", "-q")
+        git(repo, "add", "-A", "-f")
+        git(repo, "commit", "-q", "-m", "x")
+        out = os.path.join(self.tmp, sha[:4] + ".tar.gz")
+        git(repo, "archive", "--format=tar.gz", "--prefix=top/", "-o", out, "HEAD")
+        with open(out, "rb") as fh:
+            api.blobs["tar:" + sha] = fh.read()
+        entries = []
+        for line in git(repo, "ls-tree", "-r", "-t", "-z", "HEAD").split("\0"):
+            if line:
+                meta, path = line.split("\t", 1)
+                mode, kind, blob = meta.split()
+                entries.append({"path": path, "mode": mode, "type": kind, "sha": blob})
+        api.routes["git/trees/" + sha] = recursive({"sha": sha, "tree": entries, "truncated": False})
+
+    def test_nested_gitattributes_that_hides_itself_is_red(self):
+        self.hiding_change()
+        api = self.make_api(body=self.good_body("medium"))
+        api.blobs["tar:" + HEAD] = tarball_of(self.head, HEAD, hide=self.HIDDEN)
+        self.assertTreeRed(api, *self.HIDDEN)
+
+    def test_nested_gitattributes_that_hides_itself_is_red_with_real_git_archive(self):
+        self.hiding_change()
+        api = self.make_api(body=self.good_body("medium"))
+        self.use_real_git(api, self.base, MB)
+        self.use_real_git(api, self.head, HEAD)
+        with tarfile.open(fileobj=io.BytesIO(api.blobs["tar:" + HEAD])) as tar:
+            names = tar.getnames()
+        self.assertIn("top/tests/test_cli.py", names)
+        for path in self.HIDDEN:
+            self.assertNotIn("top/" + path, names)
+        self.assertTreeRed(api, *self.HIDDEN)
+
+    def test_export_subst_and_line_endings_are_red_with_real_git_archive(self):
+        for attribute, text in (("export-subst", "$Format:%H$\n"), ("text eol=crlf", "a\nb\n")):
+            with self.subTest(attribute=attribute):
+                self.write("docs/.gitattributes", "note.txt %s\n.gitattributes export-ignore\n" % attribute)
+                self.write("docs/note.txt", text)
+                api = self.make_api(body=self.good_body("medium"))
+                shutil.rmtree(os.path.join(self.tmp, "git-" + HEAD[:4]), ignore_errors=True)
+                self.use_real_git(api, self.head, HEAD)
+                self.assertTreeRed(api, "different content: 'docs/note.txt'")
+
+    def test_visible_gitattributes_is_red_on_protected_paths(self):
+        for path in (".gitattributes", "tests/.gitattributes"):
+            for how in ("added", "edited"):
+                with self.subTest(path=path, how=how):
+                    if how == "edited":
+                        self.write(path, "*.py text\n", where=self.base)
+                    self.write(path, "*.md text\n")
+                    _, state, _, report = self.decide(self.make_api(body=self.good_body("medium")), event())
+                    self.assertEqual(state, "failure")
+                    self.assertEqual([r for r in report["results"] if r["name"] == "protected_paths"][0].get("paths"), [path])
+            for where in (self.base, self.head):
+                os.remove(os.path.join(where, path))
+
+    def test_tarball_that_differs_from_the_commit_is_red(self):
+        self.clean_change()
+        path = "src/factory_demo/paging.py"
+        for sha, folder in ((MB, self.base), (HEAD, self.head)):
+            for how in ("missing", "different", "extra"):
+                with self.subTest(sha=sha[:4], how=how):
+                    api = self.make_api(body=self.good_body())
+                    served = os.path.join(self.tmp, "served")
+                    shutil.copytree(folder, served)
+                    if how == "missing":
+                        os.remove(os.path.join(served, path))
+                        needle = "missing: %r" % path
+                    elif how == "different":
+                        self.write(path, "x = 1\n", where=served)
+                        needle = "different content: %r" % path
+                    else:
+                        self.write("docs/extra.txt", "x\n", where=served)
+                        needle = "not in the commit: 'docs/extra.txt'"
+                    api.blobs["tar:" + sha] = tarball_of(served, sha)
+                    shutil.rmtree(served)
+                    self.assertTreeRed(api, sha[:12], needle)
+
+    def test_large_file_is_compared_whole(self):
+        # read_tree keeps only the size of a file this large, so the same size with other content looks equal there.
+        size = 2 * 1024 * 1024 + 1
+        for where in (self.base, self.head):
+            self.write("docs/big.txt", "a" * size, where=where)
+        self.clean_change()
+        api = self.make_api(body=self.good_body())
+        self.assertSuccess(api)
+        self.write("docs/big.txt", "b" * size)
+        api.blobs["tar:" + HEAD] = tarball_of(self.head, HEAD)
+        self.assertTreeRed(api, "different content: 'docs/big.txt'")
+
+    def test_unusable_tree_answer_is_red(self):
+        self.clean_change()
+        for sha, folder in ((MB, self.base), (HEAD, self.head)):
+            whole = tree_of(folder)["tree"]
+            for name, answer in (
+                ("missing", None), ("truncated", {"tree": whole, "truncated": True}), ("no truncated flag", {"tree": whole}),
+                ("no tree", {"truncated": False}), ("not an object", ["x"]), ("bad entry", {"tree": whole + ["x"], "truncated": False}),
+                ("no hash", {"tree": whole + [{"path": "a", "mode": "100644", "type": "blob"}], "truncated": False}),
+                ("unknown type", {"tree": whole + [{"path": "a", "mode": "1", "type": "odd", "sha": "0" * 40}], "truncated": False}),
+            ):
+                with self.subTest(sha=sha[:4], answer=name):
+                    api = self.make_api(body=self.good_body())
+                    api.routes["git/trees/" + sha] = recursive(answer)
+                    self.assertTreeRed(api, sha[:12])
+
+    def test_tree_call_that_fails_is_red(self):
+        self.clean_change()
+
+        def fail(query):
+            raise verdict.ApiError("GET git/trees: HTTP 502")
+        api = self.make_api(body=self.good_body())
+        api.routes["git/trees/" + HEAD] = fail
+        self.assertTreeRed(api, "HTTP 502")
+
+    def test_clean_pr_with_a_link_success(self):
+        for where in (self.base, self.head):
+            os.makedirs(os.path.join(where, "docs"))
+            os.symlink("../src/factory_demo", os.path.join(where, "docs", "old"))
+        os.symlink("../src/factory_demo/textutil.py", os.path.join(self.head, "docs", "new"))
+        self.clean_change()
+        api = self.make_api(body=self.good_body())
+        self.assertSuccess(api)
+        self.use_real_git(api, self.base, MB)
+        self.use_real_git(api, self.head, HEAD)
+        self.assertSuccess(api)
+
+    def test_link_with_another_target_is_red(self):
+        self.clean_change()
+        os.makedirs(os.path.join(self.head, "docs"))
+        link = os.path.join(self.head, "docs", "new")
+        os.symlink("a", link)
+        api = self.make_api(body=self.good_body())
+        os.remove(link)
+        os.symlink("b", link)
+        api.blobs["tar:" + HEAD] = tarball_of(self.head, HEAD)
+        self.assertTreeRed(api, "different content: 'docs/new'")
 
 
 class Tarball(unittest.TestCase):
