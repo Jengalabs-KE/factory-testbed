@@ -27,7 +27,7 @@ RULE_VERSIONS = {
 # With runner "pytest" these also decide what runs (options, plugins, hooks, collection): protected like the policy.
 PYTEST_PROTECTED = ["pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini", "conftest.py", "**/conftest.py", "**/pytest.ini",
                     "**/pyproject.toml", "**/setup.cfg", "**/tox.ini", ".pytest.ini", "**/*.pth", "**/*.dist-info/entry_points.txt",
-                    "**/*.egg-info/entry_points.txt"]
+                    "**/*.egg-info/entry_points.txt", "**/pytest.toml", "**/.pytest.toml"]
 
 # Always protected, whatever the policy says, so an empty or loosened policy cannot open them.
 HARD_PROTECTED = [".github/**", ".factory/**", "factory/hidden/**", "scripts/check.sh", ".gitattributes"]
