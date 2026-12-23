@@ -27,3 +27,17 @@ class TruncateTest(unittest.TestCase):
 class WordCountTest(unittest.TestCase):
     def test_counts_words(self):
         self.assertEqual(textutil.word_count("one two  three"), 3)
+
+
+class InitialsTest(unittest.TestCase):
+    def test_first_letter_of_each_word(self):
+        self.assertEqual(textutil.initials("Ada Lovelace"), "AL")
+
+    def test_extra_spaces_ignored_and_letters_capitalised(self):
+        self.assertEqual(textutil.initials("  grace   brewster hopper "), "GBH")
+
+    def test_empty_name_gives_empty_string(self):
+        self.assertEqual(textutil.initials(""), "")
+
+    def test_only_spaces_gives_empty_string(self):
+        self.assertEqual(textutil.initials("   "), "")
