@@ -16,6 +16,14 @@ class PageCountTest(unittest.TestCase):
 
 
 class PaginateTest(unittest.TestCase):
+    def test_full_page_holds_per_page_items(self):
+        items = [1, 2, 3, 4, 5, 6, 7]
+        self.assertEqual(paging.paginate(items, 1, 3), [1, 2, 3])
+        self.assertEqual(paging.paginate(items, 2, 3), [4, 5, 6])
+
+    def test_last_page_holds_what_is_left(self):
+        self.assertEqual(paging.paginate([1, 2, 3, 4, 5, 6, 7], 3, 3), [7])
+
     def test_page_below_one_refused(self):
         with self.assertRaises(ValueError):
             paging.paginate([1, 2, 3], 0, 2)
