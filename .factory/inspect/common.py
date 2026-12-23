@@ -30,7 +30,8 @@ PYTEST_PROTECTED = ["pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini", "con
                     "**/*.egg-info/entry_points.txt", "**/pytest.toml", "**/.pytest.toml"]
 
 # Always protected, whatever the policy says, so an empty or loosened policy cannot open them.
-HARD_PROTECTED = [".github/**", ".factory/**", "factory/hidden/**", "scripts/check.sh", ".gitattributes"]
+# A .gitattributes in any folder can hide files from GitHub's tarballs, or change their content there.
+HARD_PROTECTED = [".github/**", ".factory/**", "factory/hidden/**", "scripts/check.sh", ".gitattributes", "**/.gitattributes"]
 
 RISK_LEVELS = ["low", "medium", "high"]
 
