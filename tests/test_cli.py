@@ -19,3 +19,15 @@ class CliTest(unittest.TestCase):
 
     def test_days(self):
         self.assertEqual(run("days", "2026-12-01", "2026-12-15"), (0, "14"))
+
+    def test_days_json(self):
+        self.assertEqual(
+            run("days", "2026-12-01", "2026-12-15", "--json"),
+            (0, '{"first": "2026-12-01", "second": "2026-12-15", "days": 14}'),
+        )
+
+    def test_days_json_backwards(self):
+        self.assertEqual(
+            run("days", "--json", "2026-12-15", "2026-12-01"),
+            (0, '{"first": "2026-12-15", "second": "2026-12-01", "days": -14}'),
+        )
