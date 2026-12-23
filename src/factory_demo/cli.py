@@ -15,7 +15,7 @@ def build_parser():
 
     pages = sub.add_parser("pages", help="print how many pages TOTAL items need")
     pages.add_argument("total", type=int)
-    pages.add_argument("--per-page", type=int, default=10)
+    pages.add_argument("--page-size", type=int, default=10)
 
     days = sub.add_parser("days", help="print the days between two dates")
     days.add_argument("first")
@@ -29,7 +29,7 @@ def main(argv=None, out=None):
     if args.command == "slug":
         print(textutil.slugify(args.text), file=out)
     elif args.command == "pages":
-        print(paging.page_count(args.total, args.per_page), file=out)
+        print(paging.page_count(args.total, args.page_size), file=out)
     elif args.command == "days":
         print(dates.days_between(args.first, args.second), file=out)
     return 0
