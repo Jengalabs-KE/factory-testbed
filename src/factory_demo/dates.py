@@ -7,11 +7,16 @@ _PATTERN = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 
 
 def parse_date(text):
-    """Read YYYY-MM-DD and return (year, month, day)."""
+    """Read YYYY-MM-DD and return (year, month, day).
+
+    Raises ValueError for a wrong shape or a date that does not exist.
+    """
     match = _PATTERN.match(text.strip())
     if not match:
         raise ValueError("expected YYYY-MM-DD: %r" % text)
-    return tuple(int(part) for part in match.groups())
+    parts = tuple(int(part) for part in match.groups())
+    datetime.date(*parts)  # raises ValueError if there is no such date
+    return parts
 
 
 def days_between(first, second):
