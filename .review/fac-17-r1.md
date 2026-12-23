@@ -9,8 +9,13 @@ Blockers: 0
 Majors: 1
 1. [major] .handover/fac-17-build.md:17 Round 1 was not fully earned (decision 144 (6)): the build brief's "Done when" lists no edge cases and no test per edge case, and its only test for the change ("the check command passes") also passes on the old, buggy code, so it cannot tell done from not done. This is a gap in the brief, not a wrong result in the code. Suggested fix: in the brief's "Done when", name the edge cases (last partial page, exact multiple, past the end, empty list, per_page 1) with a test for each.
 2. [minor] tests/test_paging.py:26 The added test covers only seven items with three per page: nothing tests an exact multiple of per_page, an empty list, per_page 1, or agreement with page_count. The code handles all of these (by reading). Suggested fix: add one assertion each, e.g. six items at three per page gives a full page 2 and an empty page 3.
-Tests: not run yet
+Tests: pass
 Verdict: fix needed
+
+## Tests run
+`PYTHONPATH=src timeout 900 python3 -B -P -m unittest discover -s tests -t . -p test_paging.py -v`: Ran 6 tests, OK.
+The full suite and `scripts/check.sh` were not run (the brief forbids the full suite). Kit tests: not run, the
+repository has no `orchestrator/tests`.
 
 ## The code
 The change does what the goal says and nothing extra: one line in `src/factory_demo/paging.py:20` (`end = start + per_page`) and one test.
