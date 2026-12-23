@@ -21,3 +21,8 @@ def truncate(text, width, marker="..."):
 def word_count(text):
     """Number of words separated by white space."""
     return len(text.split())
+
+
+def initials(name):
+    """First letter of each word, in capitals, with nothing between them."""
+    return "".join(word[0].upper() for word in name.split())
