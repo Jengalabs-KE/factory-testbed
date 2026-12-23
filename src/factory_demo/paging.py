@@ -17,5 +17,5 @@ def paginate(items, page, per_page):
     if per_page < 1:
         raise ValueError("per_page must be at least 1")
     start = (page - 1) * per_page
-    end = start + per_page - 1
+    end = start + per_page
     return list(items[start:end])
