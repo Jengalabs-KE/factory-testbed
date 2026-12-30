@@ -22,12 +22,17 @@ Two workflows, so a PR cannot change how it is judged:
    from `check.yml`. It posts `factory/inspect` = `pending` on the PR head. When the check run ends, it reads
    `.factory/policy.json` at the base and both trees through the API. It redoes every static rule itself
    and takes only the run results from the artifact, as data. Then it posts `success` or `failure`.
+   The trees come as GitHub tarballs, and a `.gitattributes` file can hide files from a tarball or change their
+   content there. So the verdict compares each tarball (merge base and head) with the commit's own file list and
+   hashes. It refuses a tarball that does not match, or a list it cannot read whole: the result is `failure`,
+   and it names the paths. A repository that already uses such attributes (`export-ignore`, `export-subst`, line
+   endings that change the content) must drop them before it can get a green verdict.
    The description is `sha=<12> out=<12>`: the head commit and the output hash. The job summary has the full
    values, every rule's result and the rule versions.
 
 Rules (`.factory/inspect/`): policy present at base; protected paths (the policy's list plus
-`.github/**`, `.factory/**`, `factory/hidden/**`, `scripts/check.sh` and `.gitattributes`, always); at most
-`max_changed_files` files; no file that could stand in for the test runner (root `.py` files, folders or
+`.github/**`, `.factory/**`, `factory/hidden/**`, `scripts/check.sh` and `.gitattributes` in any folder, always);
+at most `max_changed_files` files; no file that could stand in for the test runner (root `.py` files, folders or
 `src/` modules named like standard modules, `sitecustomize`, `.pth`, compiled Python); no test name lost; no new
 skip, expected failure or `load_tests` hook; no test with fewer assertions; no key-like text in added lines;
 `Risk:` at or above the floor from `risk_floors`; `Inspected-SHA:` equal to the head; check command

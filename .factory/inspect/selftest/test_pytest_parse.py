@@ -318,6 +318,22 @@ class StaticScan(unittest.TestCase):
             self.assertEqual(paths.check_protected([path], policy, "pytest")["result"], "red", path)
             self.assertEqual(paths.check_protected([path], policy)["result"], "green", path)
 
+    def test_pytest_toml_files_are_protected_only_under_pytest(self):
+        """pytest 9 reads these two before pyproject.toml, so they can load a plugin that hides a failure."""
+        import paths
+        policy = {"protected_paths": []}
+        new = b"[pytest]\naddopts = ['-p', 'tools.quiet']\n"
+        for name in ("pytest.toml", ".pytest.toml"):
+            for path in (name, "tests/" + name, "tests/deep/er/" + name):
+                for how, base in (("added", {}), ("edited", {path: b"[pytest]\n"})):
+                    with self.subTest(path=path, how=how):
+                        changed = common.changed_files(base, {path: new})
+                        self.assertEqual(changed, [path])
+                        got = paths.check_protected(changed, policy, "pytest")
+                        self.assertEqual(got["result"], "red", got["detail"])
+                        self.assertEqual(got["paths"], [path])
+                        self.assertEqual(paths.check_protected(changed, policy, "unittest")["result"], "green")
+
     def test_duplicate_function_name_is_red(self):
         head = BASE_SRC + "\ndef test_add():\n    assert True\n"
         got = testnames.check_names(self.tree(BASE_SRC), self.tree(head))

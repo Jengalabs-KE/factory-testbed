@@ -188,7 +188,9 @@ class Hidden(PytestRepo):
 class ProtectedConfig(PytestRepo):
     def test_a_pytest_config_or_conftest_change_is_red(self):
         for path, text in (("pytest.ini", "[pytest]\naddopts = -k nothing\n"), ("tests/conftest.py", "\n"),
-                           ("tox.ini", "[pytest]\n"), ("setup.cfg", "[tool:pytest]\n")):
+                           ("tox.ini", "[pytest]\n"), ("setup.cfg", "[tool:pytest]\n"),
+                           ("pytest.toml", "[pytest]\n"), (".pytest.toml", "[pytest]\n"),
+                           ("tests/pytest.toml", "[pytest]\n"), ("tests/.pytest.toml", "[pytest]\n")):
             with self.subTest(path):
                 shutil.rmtree(self.head)
                 shutil.copytree(self.base, self.head)

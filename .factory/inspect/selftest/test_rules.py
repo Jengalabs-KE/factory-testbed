@@ -109,6 +109,15 @@ class Paths(RepoCase):
         self.write(".github/workflows/x.yml", "x\n")
         self.assertRed(self.inspect(), "protected_paths", ".github/workflows/x.yml")
 
+    def test_gitattributes_in_any_folder_red_under_every_runner(self):
+        import paths
+        for path in (".gitattributes", "tests/.gitattributes", "src/a/b/.gitattributes"):
+            for kind in ("unittest", "pytest"):
+                with self.subTest(path=path, kind=kind):
+                    got = paths.check_protected([path], {"protected_paths": []}, kind)
+                    self.assertEqual((got["result"], got.get("paths")), ("red", [path]))
+        self.assertEqual(paths.check_protected(["docs/gitattributes", "docs/x.gitattributes"], {"protected_paths": []})["result"], "green")
+
     def test_too_many_files_red(self):
         for i in range(41):
             self.write("src/factory_demo/extra_%02d.py" % i, "X = %d\n" % i)
